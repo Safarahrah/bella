@@ -1,0 +1,35 @@
+# Dépendances et builds
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Environnement et secrets (seul .env.example est versionné)
+.env
+.env.*
+!.env.example
+
+# Données locales et téléversements
+data/uploads/
+data/tmp/
+*.log
+
+# Audit et artefacts de recherche
+audit/
+audit/reference/pages/
+audit/reference/assets/
+audit/screenshots/
+
+# Artefacts de test
+tests/e2e/artifacts/
+tests/e2e/.auth/
+
+# Modèles et WASM téléchargés (recréés par `npm run setup` / `npm run models`)
+public/mediapipe/
+public/models/
+
+# Système
+.DS_Store
+Thumbs.db

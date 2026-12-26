@@ -1,0 +1,365 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+import { afterAll, describe, expect, it } from 'vitest';
+import {
+  TestClient,
+  facePayload,
+  indicator,
+  makeJpegDataUrl,
+  registerTestUser,
+  registerUserWithProfile,
+  uniqueProductName,
+} from '../helpers/client';
+import { dbQuery, uploadsRoot } from '../helpers/db';
+import { resolveTestBaseUrl } from '../helpers/server';
+
+const BASE = resolveTestBaseUrl();
+const NUTELLA = '3017620422003';
+const SEED_BHA_BARCODE = '0787734079020';
+
+afterAll(async () => {
+  await dbQuery(`DELETE FROM users WHERE email ILIKE '%integration.bella.test'`);
+  await dbQuery(`DELETE FROM products WHERE barcode IS NULL AND name LIKE 'ITEST %'`);
+});
+
+describe('scan cosmétique (INCI + code-barres)', () => {
+  it('analyse une liste INCI, neutralise une liste non reconnue, gère les codes-barres et le quota', async () => {
+    const owner = await registerUserWithProfile('cosm-owner');
+    const other = await registerUserWithProfile('cosm-other');
+
+    // 1) Liste INCI reconnue
+    const nom1 = uniqueProductName('Crème apaisante');
+    const scan1 = await owner.client.post('/api/scan/cosmetic', {
+      inciText: 'Aqua, Glycerin, Niacinamide, Ceramide NP, Panthenol, Phenoxyethanol, Mica',
+      productName: nom1,
+      brand: 'BELLA Test',
+      category: 'moisturizer',
+    });
+    expect(scan1.status).toBe(201);
+    const s1 = scan1.data.scan;
+    expect(s1.input_type).toBe('inci');
+    expect(s1.source).toBe('manual');
+    expect(scan1.data.notice).toMatch(/liste INCI/i);
+    expect(s1.score).toBeGreaterThanOrEqual(0);
+    expect(s1.score).toBeLessThanOrEqual(100);
+    expect(s1.analysis.engineVersion).toBe('cosmetic-rules-v1');
+    expect(s1.analysis.score).toBe(s1.score);
+    expect(s1.analysis.subscores).toEqual({ safety: expect.any(Number), effectiveness: expect.any(Number), suitability: expect.any(Number) });
+    const matchedNames = s1.analysis.matched.map((m: any) => String(m.canonical).toLowerCase());
+    expect(matchedNames).toContain('niacinamide');
+    expect(matchedNames).toContain('ceramide np');
+    expect(s1.analysis.matched.find((m: any) => String(m.canonical).toLowerCase() === 'niacinamide').role).toBe('benefit');
+    expect(Array.isArray(s1.analysis.unknown)).toBe(true);
+    expect(s1.analysis.unknown).toContain('Mica');
+    expect(s1.analysis.unknown).not.toContain('Aqua');
+    expect(s1.analysis.coverage).toBeCloseTo(6 / 7, 5);
+    expect(s1.product_id).toBeTruthy();
+    // Le produit manuel est enregistré au catalogue local avec un nom préfixé ITEST.
+    const [prod] = await dbQuery<{ name: string; source: string; barcode: string | null }>('SELECT name, source, barcode FROM products WHERE id = $1', [s1.product_id]);
+    expect(prod.name).toBe(nom1);
+    expect(prod.source).toBe('manual');
+    expect(prod.barcode).toBeNull();
+
+    // 2) Liste sans aucun ingrédient reconnu : analyse impossible, pas de score trompeur.
+    const scan2 = await owner.client.post('/api/scan/cosmetic', {
+      inciText: 'Zzzxq1, Qqqwv2, Vvbnm3',
+      productName: uniqueProductName('Liste inconnue'),
+      category: 'other',
+    });
+    expect(scan2.status).toBe(201);
+    const a2 = scan2.data.scan.analysis;
+    expect(a2.headline).toMatch(/Analyse impossible/i);
+    expect(a2.matched.length).toBe(0);
+    expect(a2.coverage).toBeLessThan(0.5);
+    expect(a2.subscores.safety).toBeLessThanOrEqual(5);
+    expect(a2.subscores.suitability).toBeLessThanOrEqual(5);
+    expect(a2.score).toBeLessThan(40);
+    expect(a2.breakdown.map((b: any) => b.reason).join(' ')).toMatch(/Aucun ingrédient reconnu/i);
+    expect(a2.flags.join(' ')).toMatch(/partiellement reconnue/i);
+    expect(a2.recommendations.join(' ')).toMatch(/Vérifiez l’orthographe/i);
+
+    // 3) Code-barres présent dans le catalogue local (aucun appel réseau nécessaire).
+    const scan3 = await owner.client.post('/api/scan/cosmetic', { barcode: SEED_BHA_BARCODE });
+    expect(scan3.status).toBe(201);
+    const s3 = scan3.data.scan;
+    expect(s3.input_type).toBe('barcode');
+    expect(s3.barcode).toBe(SEED_BHA_BARCODE);
+    expect(s3.product_snapshot.name).toMatch(/Paula/i);
+    expect(s3.product_snapshot.inciText.length).toBeGreaterThan(20);
+    expect(s3.analysis.engineVersion).toBe('cosmetic-rules-v1');
+    expect(scan3.data.notice).toMatch(/catalogue local/i);
+
+    // 4) Quota du plan Découverte : 3 scans cosmétiques par jour → le 4e est refusé (429).
+    const scan4 = await owner.client.post('/api/scan/cosmetic', { inciText: 'Aqua, Glycerin, Panthenol, Allantoin, Squalane' });
+    expect(scan4.status).toBe(429);
+    expect(scan4.data.error).toMatch(/Quota atteint/i);
+
+    // Historique : l'utilisateur retrouve ses 3 scans, l'autre utilisateur ne voit rien.
+    const ownList = await owner.client.get('/api/scan/cosmetic');
+    expect(ownList.status).toBe(200);
+    expect(ownList.data.scans.length).toBe(3);
+    expect(ownList.data.scans.map((s: any) => s.id)).toContain(s1.id);
+    const otherList = await other.client.get('/api/scan/cosmetic');
+    expect(otherList.status).toBe(200);
+    expect(otherList.data.scans.length).toBe(0);
+
+    // 5) Autre utilisateur : validations et code-barres inconnu.
+    const nomOther = uniqueProductName('Gel lavant');
+    const otherScan = await other.client.post('/api/scan/cosmetic', {
+      inciText: 'Aqua, Coco-Glucoside, Glycerin, Panthenol, Citric Acid',
+      productName: nomOther,
+      category: 'cleanser',
+    });
+    expect(otherScan.status).toBe(201);
+    expect(otherScan.data.scan.product_snapshot.name).toBe(nomOther);
+    const otherList2 = await other.client.get('/api/scan/cosmetic');
+    expect(otherList2.data.scans.length).toBe(1);
+    expect(otherList2.data.scans[0].product_snapshot.name).toBe(nomOther);
+
+    const shortInci = await other.client.post('/api/scan/cosmetic', { inciText: 'Aqua' });
+    expect(shortInci.status).toBe(400);
+    const empty = await other.client.post('/api/scan/cosmetic', { productName: 'Rien' });
+    expect(empty.status).toBe(400);
+    const badBarcode = await other.client.post('/api/scan/cosmetic', { barcode: '!!' });
+    expect(badBarcode.status).toBe(400);
+    const unknownBarcode = await other.client.post('/api/scan/cosmetic', { barcode: '0000000000000' });
+    expect(unknownBarcode.status).toBe(404);
+    expect(unknownBarcode.data.error).toMatch(/introuvable|Open Beauty Facts/i);
+    // Un scan en échec ne consomme pas de quota.
+    const otherAfterErrors = await other.client.get('/api/auth/me');
+    expect(otherAfterErrors.data.usage.cosmetic_scan.used).toBe(1);
+  });
+});
+
+describe('scan alimentaire (Open Food Facts)', () => {
+  it('analyse un produit réel via Open Food Facts, met en cache, gère les erreurs et isole les utilisateurs', async () => {
+    const owner = await registerUserWithProfile('food-owner');
+    const other = await registerUserWithProfile('food-other');
+
+    const invalid = await owner.client.post('/api/scan/food', { barcode: 'abc123' });
+    expect(invalid.status).toBe(400);
+
+    const first = await owner.client.post('/api/scan/food', { barcode: NUTELLA });
+    if (first.status !== 201) {
+      throw new Error(`Le scan alimentaire réel a échoué (${first.status}) : ${first.text.slice(0, 500)} — Open Food Facts est requis pour ce test.`);
+    }
+    const s = first.data.scan;
+    expect(s.barcode).toBe(NUTELLA);
+    expect(['cache', 'open_food_facts']).toContain(first.data.source);
+    expect(s.product_snapshot.barcode).toBe(NUTELLA);
+    expect(String(s.product_snapshot.name || '').length).toBeGreaterThan(2);
+    expect(s.product_snapshot.sourceUrl).toContain('openfoodfacts.org');
+    expect(s.analysis.engineVersion).toBe('food-rules-v1');
+    expect(typeof s.score).toBe('number');
+    expect(s.score).toBeGreaterThanOrEqual(0);
+    expect(s.score).toBeLessThanOrEqual(100);
+    expect(s.analysis.score).toBe(s.score);
+    expect(Array.isArray(s.analysis.breakdown)).toBe(true);
+    expect(s.analysis.breakdown.length).toBeGreaterThanOrEqual(3);
+    expect(typeof s.analysis.headline).toBe('string');
+    expect(s.analysis.headline.length).toBeGreaterThan(5);
+
+    // Deuxième analyse du même code-barres : servie par le cache local (aucun nouvel appel réseau).
+    const second = await owner.client.post('/api/scan/food', { barcode: NUTELLA });
+    expect(second.status).toBe(201);
+    expect(second.data.source).toBe('cache');
+    expect(second.data.scan.id).not.toBe(s.id);
+
+    // Produit inconnu : 404 explicite, sans consommer de quota.
+    const unknown = await owner.client.post('/api/scan/food', { barcode: '0000000000000' });
+    expect(unknown.status).toBe(404);
+    expect(unknown.data.error).toMatch(/introuvable|Open Food Facts/i);
+
+    const list = await owner.client.get('/api/scan/food');
+    expect(list.status).toBe(200);
+    expect(list.data.scans.length).toBe(2);
+    const otherList = await other.client.get('/api/scan/food');
+    expect(otherList.status).toBe(200);
+    expect(otherList.data.scans.length).toBe(0);
+    const otherMe = await other.client.get('/api/auth/me');
+    expect(otherMe.data.usage.food_scan.used).toBe(0);
+
+    const cacheRows = await dbQuery('SELECT barcode FROM food_products WHERE barcode = $1', [NUTELLA]);
+    expect(cacheRows.length).toBe(1);
+  });
+});
+
+describe('scan visage (upload chiffré, consentement, propriété, quota)', () => {
+  it('refuse un scan sans consentement visage explicite (contrôle serveur)', async () => {
+    const noConsent = await registerUserWithProfile('face-noconsent', { consentFace: false });
+    const { dataUrl } = await makeJpegDataUrl();
+    const res = await noConsent.client.post('/api/scan/face', facePayload(dataUrl));
+    expect(res.status).toBe(403);
+    expect(res.data.error).toMatch(/Consentement requis/i);
+    const scans = await noConsent.client.get('/api/scan/face');
+    expect(scans.data.scans.length).toBe(0);
+
+    // Sans profil du tout : également refusé.
+    const noProfile = await registerTestUser('face-noprofile');
+    const res2 = await noProfile.client.post('/api/scan/face', facePayload(dataUrl));
+    expect(res2.status).toBe(403);
+  });
+
+  it('valide l’image, chiffre au repos, retire les EXIF, isole les fichiers et applique le quota', async () => {
+    const owner = await registerUserWithProfile('face-owner');
+    const other = await registerUserWithProfile('face-other');
+    // Utilisateur distinct pour les requêtes invalides (chaque requête compte dans le limiteur de débit
+    // de la route : 10 requêtes / 10 min / utilisateur). Ainsi le propriétaire ne consomme que 2 requêtes.
+    const validator = await registerUserWithProfile('face-validator');
+    const { dataUrl } = await makeJpegDataUrl();
+
+    // ---- Validations (aucune ne doit créer de fichier ni consommer de quota) ----
+    expect((await validator.client.post('/api/scan/face', facePayload(dataUrl, { faceDetected: false }))).status).toBe(400);
+    expect((await validator.client.post('/api/scan/face', facePayload(dataUrl, { faceCount: 2 }))).status).toBe(400);
+    const lowQuality = await validator.client.post('/api/scan/face', facePayload(dataUrl, { score: 20 }));
+    expect(lowQuality.status).toBe(422);
+    expect(lowQuality.data.error).toMatch(/Qualité de photo insuffisante/i);
+
+    const small = await makeJpegDataUrl({ width: 200, height: 200 });
+    const tooSmall = await validator.client.post('/api/scan/face', facePayload(small.dataUrl));
+    expect(tooSmall.status).toBe(400);
+    expect(tooSmall.data.error).toMatch(/trop petite/i);
+
+    const gif = await validator.client.post('/api/scan/face', facePayload('data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='));
+    expect(gif.status).toBe(400);
+    expect(gif.data.error).toMatch(/Format d’image non accepté/i);
+
+    const corrupt = await validator.client.post('/api/scan/face', facePayload(`data:image/jpeg;base64,${Buffer.alloc(900, 7).toString('base64')}`));
+    expect(corrupt.status).toBe(400);
+    expect(corrupt.data.error).toMatch(/illisible|corrompue/i);
+
+    const missingRequired = await validator.client.post(
+      '/api/scan/face',
+      facePayload(dataUrl, { indicators: [indicator('evenness', 80), indicator('radiance', 70), indicator('redness', 65)] }),
+    );
+    expect(missingRequired.status).toBe(400);
+    expect(missingRequired.data.error).toMatch(/incomplète/i);
+
+    const unknownKey = await validator.client.post(
+      '/api/scan/face',
+      facePayload(dataUrl, {
+        indicators: [indicator('evenness', 80), indicator('radiance', 70), indicator('redness', 65), indicator('texture', 70), indicator('magie', 50)],
+      }),
+    );
+    expect(unknownKey.status).toBe(400);
+    expect(unknownKey.data.error).toMatch(/Indicateur inconnu/i);
+
+    const duplicate = await validator.client.post(
+      '/api/scan/face',
+      facePayload(dataUrl, {
+        indicators: [indicator('evenness', 80), indicator('radiance', 70), indicator('redness', 65), indicator('texture', 70), indicator('evenness', 60)],
+      }),
+    );
+    expect(duplicate.status).toBe(400);
+    expect(duplicate.data.error).toMatch(/double/i);
+
+    // Aucune de ces requêtes invalides n'a créé de fichier ni consommé de quota.
+    expect((await dbQuery('SELECT id FROM files WHERE user_id = $1', [validator.user.id])).length).toBe(0);
+    expect((await dbQuery('SELECT id FROM face_scans WHERE user_id = $1', [validator.user.id])).length).toBe(0);
+    expect((await validator.client.get('/api/auth/me')).data.usage.face_scan.used).toBe(0);
+    const validatorScans = await validator.client.get('/api/scan/face');
+    expect(validatorScans.data.scans.length).toBe(0);
+
+    // ---- Upload valide avec EXIF sensible ----
+    const withExif = await makeJpegDataUrl({ width: 640, height: 640, withExif: true });
+    expect(withExif.buffer.includes(Buffer.from('ITEST-EXIF-SECRET'))).toBe(true);
+
+    // overallIndex envoyé = 74, mais le serveur recalcule : (82+74+68+77+60*0,7)/4,7 = 72,98 → 73.
+    const up = await owner.client.post('/api/scan/face', facePayload(withExif.dataUrl, { overallIndex: 74 }));
+    expect(up.status).toBe(201);
+    const scan = up.data.scan;
+    expect(scan.overall_index).toBe(73);
+    expect(scan.image_file_id).toBeTruthy();
+    expect(scan.thumb_file_id).toBeTruthy();
+    expect(scan.imageUrl).toBe(`/api/files/${scan.image_file_id}`);
+    expect(scan.thumbUrl).toBe(`/api/files/${scan.thumb_file_id}`);
+    expect(scan.indicators.length).toBe(5);
+    expect(scan.quality.score).toBe(76);
+
+    // ---- Vérification du stockage au repos ----
+    const files = await dbQuery<{ id: string; kind: string; storage_key: string; mime: string; size_bytes: number }>(
+      'SELECT id, kind, storage_key, mime, size_bytes FROM files WHERE user_id = $1 ORDER BY kind',
+      [owner.user.id],
+    );
+    expect(files.length).toBe(2);
+    const userDir = path.join(uploadsRoot(), owner.user.id);
+    expect(fs.existsSync(userDir)).toBe(true);
+    for (const f of files) {
+      expect(f.mime).toBe('image/jpeg');
+      // L'image principale normalisée (640×640) et sa vignette (320×320) sont non vides.
+      expect(f.size_bytes).toBeGreaterThan(300);
+      const onDisk = path.join(userDir, f.storage_key);
+      expect(fs.existsSync(onDisk), `fichier ${f.kind} présent sur disque`).toBe(true);
+      const raw = fs.readFileSync(onDisk);
+      // Le fichier stocké est chiffré (AES-256-GCM) : ce n'est pas un JPEG lisible.
+      expect(raw[0]).not.toBe(0xff);
+      expect(raw[1]).not.toBe(0xd8);
+      expect(raw.includes(Buffer.from('JFIF'))).toBe(false);
+      expect(raw.includes(Buffer.from('ITEST-EXIF-SECRET'))).toBe(false);
+      // Seul le texte chiffré (même longueur que l'image normalisée) est écrit sur disque ; IV et tag GCM restent en base.
+      expect(raw.length).toBe(f.size_bytes);
+    }
+
+    // ---- Téléchargement par le propriétaire : JPEG ré-encodé, EXIF supprimé ----
+    const mainDl = await owner.client.getBinary(scan.imageUrl);
+    expect(mainDl.status).toBe(200);
+    expect(mainDl.headers.get('content-type')).toBe('image/jpeg');
+    expect(mainDl.headers.get('cache-control')).toBe('private, no-store');
+    expect(mainDl.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(mainDl.buffer[0]).toBe(0xff);
+    expect(mainDl.buffer[1]).toBe(0xd8);
+    expect(mainDl.buffer.includes(Buffer.from('ITEST-EXIF-SECRET'))).toBe(false);
+    const mainMeta = await sharp(mainDl.buffer).metadata();
+    expect(mainMeta.format).toBe('jpeg');
+    expect(mainMeta.width).toBe(640);
+    expect(mainMeta.height).toBe(640);
+    expect(mainMeta.exif).toBeUndefined();
+
+    const thumbDl = await owner.client.getBinary(scan.thumbUrl);
+    expect(thumbDl.status).toBe(200);
+    expect(thumbDl.headers.get('content-type')).toBe('image/jpeg');
+    const thumbMeta = await sharp(thumbDl.buffer).metadata();
+    expect(thumbMeta.format).toBe('jpeg');
+    expect(thumbMeta.width).toBe(320);
+    expect(thumbMeta.exif).toBeUndefined();
+
+    // ---- Contrôle d'accès : un autre utilisateur ne peut ni voir ni supprimer ----
+    const otherGetFile = await other.client.getBinary(scan.imageUrl);
+    expect(otherGetFile.status).toBe(404);
+    const otherGetThumb = await other.client.getBinary(scan.thumbUrl);
+    expect(otherGetThumb.status).toBe(404);
+    const otherDelete = await other.client.del(`/api/scan/face/${scan.id}`);
+    expect(otherDelete.status).toBe(404);
+    const otherList = await other.client.get('/api/scan/face');
+    expect(otherList.data.scans.length).toBe(0);
+    const anonFile = await new TestClient(BASE).getBinary(scan.imageUrl);
+    expect(anonFile.status).toBe(401);
+    const badId = await owner.client.get('/api/files/pas-un-uuid');
+    expect(badId.status).toBe(400);
+    // Le scan et les fichiers sont toujours là après la tentative de l'autre utilisateur.
+    expect((await owner.client.get('/api/scan/face')).data.scans.length).toBe(1);
+
+    // ---- Quota plan Découverte : 1 scan visage par mois → 2e upload refusé ----
+    const up2 = await owner.client.post('/api/scan/face', facePayload(withExif.dataUrl));
+    expect(up2.status).toBe(429);
+    expect(up2.data.error).toMatch(/Quota atteint/i);
+    const me = await owner.client.get('/api/auth/me');
+    expect(me.data.usage.face_scan).toEqual({ used: 1, limit: 1 });
+    expect(me.data.usage.cosmetic_scan.used).toBe(0);
+
+    // ---- Suppression par le propriétaire : ligne, fichiers chiffrés et fichiers disque ----
+    const del = await owner.client.del(`/api/scan/face/${scan.id}`);
+    expect(del.status).toBe(200);
+    expect(del.data.ok).toBe(true);
+    const afterList = await owner.client.get('/api/scan/face');
+    expect(afterList.data.scans.length).toBe(0);
+    expect((await owner.client.getBinary(scan.imageUrl)).status).toBe(404);
+    expect((await dbQuery('SELECT id FROM files WHERE user_id = $1', [owner.user.id])).length).toBe(0);
+    expect((await dbQuery('SELECT id FROM face_scans WHERE user_id = $1', [owner.user.id])).length).toBe(0);
+    const leftovers = fs.existsSync(userDir) ? fs.readdirSync(userDir).filter((f) => f.endsWith('.enc')) : [];
+    expect(leftovers.length).toBe(0);
+    // Suppression idempotente : seconde tentative → 404.
+    expect((await owner.client.del(`/api/scan/face/${scan.id}`)).status).toBe(404);
+  });
+});

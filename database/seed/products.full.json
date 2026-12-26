@@ -1,0 +1,203 @@
+{
+  "fetchedAt": "2026-12-25T19:39:27.939Z",
+  "license": "Open Beauty Facts - ODbL",
+  "products": [
+    {
+      "barcode": "3606000537750",
+      "name": "Foaming Facial Cleanser",
+      "brand": "CeraVe",
+      "category": "cleanser",
+      "routineStep": "Nettoyant",
+      "productType": "Nettoyant moussant",
+      "inciText": "Aqua/Water/Eau, Cocamidopropyl Hydroxysultaine, Glycerin, Sodium Lauroyl Sarcosinate, PEG-150 Pentaerythrityl Tetrastearate, Niacinamide, PEG-6 Caprylic/Capric Glycerides, Sodium Methyl Cocoyl Taurate, Propylene Glycol, Ceramide NP, Ceramide AP, Ceramide EOP, Carbomer, Methylparaben, Sodium Chloride, Sodium Lauroyl Lactylate, Cholesterol, Disodium EDTA, Propylparaben, Citric Acid, Tetrasodium EDTA, Hydrolyzed Hyaluronic Acid, Phytosphingosine, Xanthan Gum",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/360/600/053/7750/front_en.20.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/3606000537750",
+      "countries": [
+        "en:united-states"
+      ],
+      "labels": []
+    },
+    {
+      "barcode": "8906005274106",
+      "name": "Gentle Skin Cleanser",
+      "brand": "Cetaphil",
+      "category": "cleanser",
+      "routineStep": "Nettoyant",
+      "productType": "Nettoyant doux",
+      "inciText": "AQUA, GLYCERIN, CETEARYL ALCOHOL, PANTHENOL, NIACINAMIDE, PANTOLACTONE, XANTHAN GUM, SODIUM COCOYL ISETHIONATE, SODIUM BENZOATE, CITRIC ACID.",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/890/600/527/4106/front_en.6.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/8906005274106",
+      "countries": [
+        "en:india",
+        "en:sri-lanka"
+      ],
+      "labels": []
+    },
+    {
+      "barcode": "3337875545778",
+      "name": "Toleriane Hydrating Gentle Cleanser",
+      "brand": "La Roche-Posay",
+      "category": "cleanser",
+      "routineStep": "Nettoyant",
+      "productType": "Nettoyant hydratant",
+      "inciText": "AQUA/WATER/EAU, GLYCERIN, PENTAERYTHRITYL TETRAETHYLHEXANOATE, PROPANEDIOL, AMMONIUM POLYACRYLOYLDIMETHYL TAURATE, POLYSORBATE 60, CERAMIDE NP, NIACINAMIDE, SODIUM CHLORIDE, COCO-BETAINE, DISODIUM EDTA, CAPRYLYL GLYCOL, CITRIC ACID, TRISODIUM ETHYLENEDIAMINE DISUCCINATE, PANTHENOL, PENTYLENE GLYCOL, ETHYLHEXYLGLYCERIN, TOCOPHEROL, CHLORPHENESIN, (CODE F.I.L.: N70042220/1)",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/333/787/554/5778/front_en.9.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/3337875545778",
+      "countries": [
+        "en:jamaica"
+      ],
+      "labels": null
+    },
+    {
+      "barcode": "3337875598996",
+      "name": "moisturising cream",
+      "brand": "CeraVe",
+      "category": "moisturizer",
+      "routineStep": "Hydratant",
+      "productType": "Crème hydratante",
+      "inciText": "Eau, glycérine, alcool cétéarylique, triglycéride caprylique/caprique, alcool cétylique, céteareth-20, vaseline, phosphate de potassium, céramide NP, céramide AP, céramide EOP, carbomère, diméthicone, méthosulfate de béhentrimonium, lauryllactylate de sodium, hyaluronate de sodium, cholestérol, phénoxyéthanol, edta disodique, phosphate dipotassique, tocophérol, phytosphingosine, gomme xanthane, éthylhexylglycérine. (Code F.I.L. D213768/2)",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/333/787/559/8996/front_en.28.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/3337875598996",
+      "countries": [
+        "en:france",
+        "en:morocco",
+        "en:romania"
+      ],
+      "labels": [
+        "en:without-perfume"
+      ]
+    },
+    {
+      "barcode": "3337875545846",
+      "name": "Toleriane Double Repair Face Moisturizer UV SPF 30",
+      "brand": "La Roche-Posay",
+      "category": "moisturizer",
+      "routineStep": "Hydratant",
+      "productType": "Soin hydratant barrière",
+      "inciText": "Avobenzone 3% (Sunscreen), Homosalate 5% (Sunscreen), Octisalate 5% (Sunscreen), Octocrylene 7% (Sunscreen) Water (La Roche-Posay Prebiotic Thermal Water), Glycerin, Silica, Dimethicone, Niacinamide, Peg-100 Stearate, Glyceryl Stearate, Stearic Acid, Stearyl Alcohol, Allantoin, Ceramide Np, Dimethicone/Vinyl Dimethicone Crosspolymer, Sodium Hydroxide, Myristic Acid, Myristyl Alcohol, Palmitic Acid, Ammonium Polyacryloyldimethyl Taurate, Disodium Edta, Capryloyl Glycine, Caprylyl Glycol, Citric Acid, Xanthan Gum, T-Butyl Alcohol, Cetyl Alcohol, Tocopherol.",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/333/787/554/5846/front_en.3.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/3337875545846",
+      "countries": [
+        "en:united-states"
+      ],
+      "labels": null
+    },
+    {
+      "barcode": "0070501113424",
+      "name": "Hydro Boost Water Gel Lotion SPF 50",
+      "brand": "Neutrogena",
+      "category": "moisturizer",
+      "routineStep": "Hydratant",
+      "productType": "Gel hydratant",
+      "inciText": "Water, Homosalate, Octocrylene, Ethylhexyl Salicylate, Oxybenzone, Glycerin, Alcohol Denat., Caprylyl Methicone, Butyl Methoxydibenzoylmethane, Diisopropyl Adipate, Silica, Dicaprylyl Carbonate, Dimethicone, Polyurethane-62, Phenoxyethanol, Hydroxyacetophenone, Pentylene Glycol, Aluminum Starch Octenylsuccinate, Sodium Acryloyldimethyltaurate/VP Crosspolymer, Acrylates/Dimethicone Copolymer, Fragrance, Glyceryl Stearate, Chlorphenesin, Menthyl Lactate, Tocopheryl Acetate, Disodium EDTA, Trideceth-6, Hydrolyzed Hyaluronic Acid, Sodium Hydroxide, Cl 60725, CI 42090",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/007/050/111/3424/front_en.4.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/0070501113424",
+      "countries": [
+        "en:philippines"
+      ],
+      "labels": [
+        "en:waterproof",
+        "en:invisible finish",
+        "en:non-greasy"
+      ]
+    },
+    {
+      "barcode": "0787734079020",
+      "name": "Paula's Choice Skin Perfecting 2% BHA Liquid Exfoliant",
+      "brand": "Paula's Coiche",
+      "category": "treatment",
+      "routineStep": "Exfoliant",
+      "productType": "Exfoliant BHA",
+      "inciText": "Aqua, Methylpropanediol, Butylene Glycol, Salicylic Acid, Camellia Oleifera Leaf Extract, Polysorbate 20, Sodium Hydroxide, Tetrasodium EDTA",
+      "imageUrl": null,
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/0787734079020",
+      "countries": [
+        "en:brazil"
+      ],
+      "labels": [
+        "pt:Cruelty-free",
+        "pt:Livre de fragrâncias"
+      ]
+    },
+    {
+      "barcode": "0769915190670",
+      "name": "Caffeine Solution 5% + EGCG",
+      "brand": "The Ordinary",
+      "category": "eye",
+      "routineStep": "Contour des yeux",
+      "productType": "Soin contour des yeux",
+      "inciText": "AQUA (WATER), CAFFEINE, MALTODEXTRIN, GLYCERIN, PROPANEDIOL, EPIGALLOCATECHIN GALLATYL GLUCOSIDE, GALLYL GLUCOSIDE, HYALURONIC ACID, OXIDIZED GLUTATHIONE, MELANIN, GLYCINE SOJA (SOYBEAN) SEED EXTRACT, PENTYLENE GLYCOL, HYDROXYETHYLCELLULOSE, POLYACRYLATE CROSSPOLYMER-6, XANTHAN GUM, LACTIC ACID, DEHYDROACETIC ACID, TRISODIUM ETHYLENEDIAMINE DISUCCINATE, PROPYL GALLATE, DIMETHYL ISOSORBIDE, BENZYLALCOHOL, 1,2-HEXANEDIOL, ETHYLHEXYLGLYCERIN, PHENOXYETHANOL, CAPRYLYL GLYCOL.",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/076/991/519/0670/front_en.21.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/0769915190670",
+      "countries": [
+        "en:finland",
+        "en:morocco",
+        "en:united-kingdom"
+      ],
+      "labels": [
+        "en:green-dot"
+      ]
+    },
+    {
+      "barcode": "3337875863377",
+      "name": "Effaclar duo+",
+      "brand": "La Roche-Posay",
+      "category": "treatment",
+      "routineStep": "Soin ciblé",
+      "productType": "Soin imperfections",
+      "inciText": "EAU - GLYCÉRINE - DIMÉTHICONE - STÉARATE D'ISOCÉTYLE • NIACINAMIDE - SARCOSINATE D'ISOPROPYLE - SILICE - TAURATE DE POLYACRYLOYLDIMÉTHYL D'AMMONIUM - AMIDON D'ORYZA SATIVA / AMIDON DE RIZ - EXTRAIT DE PUNICA GRANATUM PERICARP - PHOSPHATE DE CÉTYL POTASSIUM - OLÉATE DE SORBITAN - ZINC PCA - STÉARATE DE GLYCÉRYLE SE - ISOHEXADÉCANE - HYDROXYDE DE SODIUM - MYRISTATE DE MYRISTYLE - 2-OLÉAMIDO-1,3-OCTADÉCANEDIOL - MANNOSE - POLOXAMER 338 - PROPANEDIOL - HYDROXYÉTHOXYPHÉNYL BUTANONE - CAPRYLOYL SALICYLIQUE ACIDE - CAPRYLYL GLYCOL - VITREOSCILLA FERMENT - ACIDE CITRIQUE - DISUCCINATE D'ÉTHYLÈNEDIAMINE TRISODIQUE - MALTODEXTRINE - GOMME XANTHANE - PENTYLÈNE GLYCOL - POLYSORBATE 80 - COPOLYMÈRE ACRYLAMIDE/ACRYLOYLDIMÉTHYLTAURATE DE SODIUM - ACIDE SALICYLIQUE - PIROCTONE OLAMINE - PARFUM.",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/333/787/586/3377/front_fr.3.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/3337875863377",
+      "countries": [
+        "en:france",
+        "en:morocco"
+      ],
+      "labels": []
+    },
+    {
+      "barcode": "3337875795456",
+      "name": "SA Smoothing Cleanser",
+      "brand": "CeraVe",
+      "category": "cleanser",
+      "routineStep": "Nettoyant",
+      "productType": "Nettoyant exfoliant",
+      "inciText": "AQUA/WATER, SODIUM LAUROYL SARCOSINATE. COCAMIDOPROPYL HYDROXYSULTAINE, GLYCERIN, NIACINAMIDE. GLUCONOLACTONE, SODIUM METHYL COCOYL TAURATE, PEG-150 PENTAERYTHRITYL TETRASTEARATE, CERAMIDE NP, CERAMIDE AP, CERAMIDE EOP, CARBOMER, CALCIUM GLUCONATE, SALICYLIC ACID. SODIUM BENZOATE, SODIUM LAUROYL LACTYLATE, CHOLESTEROL. PHENOXYETHANOL, DISODIUM EDTA, TETRASODIUM EDTA, HYALURONIC ACID, PHYTOSPHINGOSINE, XANTHAN GUM, ETHYLHEXYLGLYCERIN.",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/333/787/579/5456/front_en.14.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/3337875795456",
+      "countries": [
+        "en:moldova",
+        "en:morocco"
+      ],
+      "labels": [
+        "en:made-in-france"
+      ]
+    },
+    {
+      "barcode": "3337875517300",
+      "name": "Cicaplast Baume B5 SPF50",
+      "brand": "La Roche-Posay",
+      "category": "moisturizer",
+      "routineStep": "Soin réparateur",
+      "productType": "Baume réparateur",
+      "inciText": "Aqua/water, homosalate, panthenol, ethylhexyl salicylate, butyl methoxydibenzoylmethane, octocrylene, alcohol denat. , bis-ethylhexyloxyphenol methoxyphenyl triazine, styrene/acrylates copolymer, ethylhexyl triazone, triethanolamine, dimethicone, phenylbenzimidazole sulfonic acid, PEG-8 laurate, sorbitan oleate, zinc gluconate, madecassoside, manganese gluconate, isohexadecane, sodium acrylates crosspolymer-2, silica, 2-oleamido-1,3-octadecanediol, perlite, drometrizole trisiloxane, poloxamer 338, disodium EDTA, copper gluconate, caprylyl glycol, polysorbate 80, acrylamide/sodium acryloyldimethyltaurate copolymer, acrylates/C10-30 alkyl acrylate crosspolymer, BHT, tocopherol, phenoxyethanol,",
+      "imageUrl": "https://images.openbeautyfacts.org/images/products/333/787/551/7300/front_fr.6.400.jpg",
+      "source": "open_beauty_facts",
+      "sourceUrl": "https://world.openbeautyfacts.org/product/3337875517300",
+      "countries": [
+        "en:france",
+        "en:morocco"
+      ],
+      "labels": []
+    }
+  ]
+}

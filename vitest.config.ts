@@ -1,0 +1,17 @@
+import { defineConfig } from 'vitest/config';
+import path from 'node:path';
+
+export default defineConfig({
+  test: {
+    environment: 'node',
+    include: ['tests/unit/**/*.test.ts', 'tests/integration/**/*.test.ts'],
+    testTimeout: 30000,
+    hookTimeout: 30000,
+    fileParallelism: false,
+    setupFiles: ['./vitest.setup.ts'],
+    globalSetup: ['./tests/integration/global-setup.ts'],
+  },
+  resolve: {
+    alias: { '@': path.resolve(__dirname, 'src') },
+  },
+});

@@ -1,0 +1,42 @@
+[
+  {
+    "fam": "Fraunces",
+    "w": "400",
+    "url": "https://fonts.gstatic.com/s/fraunces/v40/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeA.woff2"
+  },
+  {
+    "fam": "Fraunces",
+    "w": "500",
+    "url": "https://fonts.gstatic.com/s/fraunces/v40/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeA.woff2"
+  },
+  {
+    "fam": "Fraunces",
+    "w": "600",
+    "url": "https://fonts.gstatic.com/s/fraunces/v40/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeA.woff2"
+  },
+  {
+    "fam": "Manrope",
+    "w": "400",
+    "url": "https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2"
+  },
+  {
+    "fam": "Manrope",
+    "w": "500",
+    "url": "https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2"
+  },
+  {
+    "fam": "Manrope",
+    "w": "600",
+    "url": "https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2"
+  },
+  {
+    "fam": "Manrope",
+    "w": "700",
+    "url": "https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2"
+  },
+  {
+    "fam": "Manrope",
+    "w": "800",
+    "url": "https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2"
+  }
+]

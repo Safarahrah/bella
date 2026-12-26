@@ -1,0 +1,752 @@
+// ============================================================
+// BELLA — parcours E2E réels dans un vrai navigateur (Edge via playwright-core)
+// ------------------------------------------------------------
+// Prérequis : `npm run build` (le harnais démarre `next start` sur le port 3200).
+// Lancement  : `npm run test:e2e`
+// Sorties    : tests/e2e/artifacts/ (captures PNG, export JSON, rapport.md, rapport.json)
+//
+// Chaque scénario s'exécute dans un contexte navigateur isolé (cookies séparés) avec
+// des comptes @integration.bella.test supprimés en fin de parcours.
+// ============================================================
+import dotenv from 'dotenv';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import sharp from 'sharp';
+import { startTestServer, type StartedServer } from '../helpers/server';
+import { cleanupTestData, closeDb, dbQuery } from '../helpers/db';
+import { TEST_PASSWORD, TestClient, nextTestIp, profilePayload } from '../helpers/client';
+
+dotenv.config({ path: '.env.local', quiet: true });
+dotenv.config({ path: '.env', quiet: true });
+
+const E2E_PORT = 3200;
+const BASE = `http://127.0.0.1:${E2E_PORT}`;
+const ARTIFACTS = path.resolve('tests/e2e/artifacts');
+const RUN_ID = Date.now().toString(36);
+
+function findBrowser(): string {
+  const candidates = [
+    process.env.E2E_BROWSER_PATH,
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+    '/usr/bin/microsoft-edge',
+    '/usr/bin/google-chrome',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  ].filter(Boolean) as string[];
+  for (const c of candidates) if (fs.existsSync(c)) return c;
+  throw new Error('Aucun navigateur Chromium/Edge trouvé. Définissez E2E_BROWSER_PATH.');
+}
+
+interface ScenarioResult {
+  name: string;
+  ok: boolean;
+  skipped?: boolean;
+  durationMs: number;
+  notes: string[];
+  consoleErrors: string[];
+  pageErrors: string[];
+  screenshots: string[];
+  error?: string;
+}
+
+interface Ctx {
+  browser: Browser;
+  base: string;
+  runId: string;
+  artifacts: string;
+  screenshots: string[];
+  notes: string[];
+}
+
+function e2eEmail(prefix: string): string {
+  return `e2e-${RUN_ID}-${prefix}@integration.bella.test`;
+}
+
+async function createApiUser(prefix: string, overrides: Record<string, unknown> = {}) {
+  const client = new TestClient(BASE, nextTestIp());
+  const email = e2eEmail(prefix);
+  const reg = await client.post('/api/auth/register', { name: `E2E ${prefix}`, email, password: TEST_PASSWORD, acceptTerms: true, acceptPrivacy: true });
+  if (reg.status !== 201) throw new Error(`Inscription API E2E impossible (${reg.status}) : ${reg.text.slice(0, 300)}`);
+  const prof = await client.put('/api/profile', profilePayload(overrides));
+  if (prof.status !== 200) throw new Error(`Profil API E2E impossible (${prof.status}) : ${prof.text.slice(0, 300)}`);
+  return { client, email, password: TEST_PASSWORD, user: reg.data.user as { id: string; email: string; name: string } };
+}
+
+async function useSession(context: BrowserContext, cookieHeader: string): Promise<void> {
+  const value = cookieHeader.replace(/^bella_session=/, '');
+  await context.addCookies([{ name: 'bella_session', value, domain: '127.0.0.1', path: '/', httpOnly: true, sameSite: 'Lax' }]);
+}
+
+/** Collecteur d'erreurs navigateur du scénario en cours (rempli par newContext). */
+let diagnostics: { consoleErrors: string[]; pageErrors: string[] } = { consoleErrors: [], pageErrors: [] };
+
+async function newContext(browser: Browser, opts: { viewport?: { width: number; height: number }; isMobile?: boolean } = {}): Promise<BrowserContext> {
+  const context = await browser.newContext({
+    viewport: opts.viewport ?? { width: 1366, height: 900 },
+    locale: 'fr-FR',
+    timezoneId: 'Europe/Paris',
+    isMobile: opts.isMobile ?? false,
+    hasTouch: opts.isMobile ?? false,
+    deviceScaleFactor: opts.isMobile ? 2 : 1,
+    acceptDownloads: true,
+  });
+  const { consoleErrors, pageErrors } = diagnostics;
+  context.on('page', (p) => attachDiagnostics(p, consoleErrors, pageErrors));
+  return context;
+}
+
+function attachDiagnostics(page: Page, consoleErrors: string[], pageErrors: string[]): void {
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  page.on('dialog', (d) => { void d.accept(); });
+}
+
+async function shot(ctx: Ctx, page: Page, name: string): Promise<void> {
+  const file = `${name}.png`;
+  await page.screenshot({ path: path.join(ctx.artifacts, file), fullPage: false });
+  ctx.screenshots.push(file);
+}
+
+function assert(cond: unknown, message: string): asserts cond {
+  if (!cond) throw new Error(message);
+}
+
+async function waitText(page: Page, text: string | RegExp, timeout = 20_000) {
+  const loc = typeof text === 'string' ? page.getByText(text, { exact: false }) : page.getByText(text);
+  await loc.first().waitFor({ state: 'visible', timeout });
+  return loc.first();
+}
+
+// ============================================================
+// Scénarios
+// ============================================================
+
+async function scenarioPublic(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  const res = await page.goto(`${ctx.base}/`, { waitUntil: 'domcontentloaded' });
+  assert(res && res.status() === 200, `Landing : statut ${res?.status()}`);
+  const headers = res!.headers();
+  assert(headers['x-frame-options'] === 'DENY', 'En-tête X-Frame-Options manquant');
+  assert(headers['x-content-type-options'] === 'nosniff', 'En-tête X-Content-Type-Options manquant');
+  assert((headers['content-security-policy'] || '').includes("default-src 'self'"), 'CSP absente en production');
+  assert((headers['strict-transport-security'] || '').includes('max-age='), 'HSTS absent en production');
+  assert(!headers['x-powered-by'], 'X-Powered-By ne doit pas être exposé');
+
+  await page.locator('h1').first().waitFor({ state: 'visible' });
+  const h1 = (await page.locator('h1').first().innerText()).replace(/\s+/g, ' ');
+  assert(/Votre peau a une histoire/.test(h1) && /Apprenons à la lire/.test(h1), `Titre landing inattendu : ${h1}`);
+  for (const id of ['#methode', '#fonctionnalites', '#confidentialite', '#tarifs', '#faq']) {
+    assert((await page.locator(id).count()) === 1, `Section ${id} absente de la landing`);
+  }
+  assert((await page.locator('a[href="/register"]').count()) > 0, 'Lien d’inscription absent');
+  assert((await page.locator('a[href="/login"]').count()) > 0, 'Lien de connexion absent');
+  await shot(ctx, page, '01-landing-desktop');
+
+  // Pages légales publiques
+  for (const [slug, pattern] of [
+    ['terms', /conditions/i],
+    ['privacy', /confidentialit|données/i],
+    ['medical', /médical|santé|limites/i],
+    ['sources', /sources|licences/i],
+  ] as const) {
+    const r = await page.goto(`${ctx.base}/legal/${slug}`, { waitUntil: 'domcontentloaded' });
+    assert(r && r.status() === 200, `/legal/${slug} : statut ${r?.status()}`);
+    const body = await page.locator('body').innerText();
+    assert(body.length > 600, `/legal/${slug} : contenu trop court`);
+    assert(pattern.test(body), `/legal/${slug} : contenu inattendu`);
+  }
+  await page.goto(`${ctx.base}/legal/medical`, { waitUntil: 'domcontentloaded' });
+  await shot(ctx, page, '02-legal-medical');
+
+  // Accès protégé sans session → redirection serveur vers /login
+  await page.goto(`${ctx.base}/dashboard`, { waitUntil: 'domcontentloaded' });
+  await page.waitForURL(/\/login/, { timeout: 15_000 });
+  assert(page.url().includes('/login'), 'Un utilisateur anonyme doit être redirigé vers /login');
+  await shot(ctx, page, '03-login-redirect');
+  await context.close();
+}
+
+async function scenarioRegisterProfileRoutine(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  const email = e2eEmail('parcours');
+
+  // --- Inscription via le formulaire réel ---
+  await page.goto(`${ctx.base}/register`, { waitUntil: 'domcontentloaded' });
+  await page.fill('#name', 'Camille E2E');
+  await page.fill('#email', email);
+  await page.fill('#password', TEST_PASSWORD);
+  const boxes = page.locator('input[type=checkbox]');
+  assert((await boxes.count()) === 2, 'Deux cases de consentement attendues à l’inscription');
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await shot(ctx, page, '04-register-filled');
+  await page.getByRole('button', { name: /Créer mon compte/ }).click();
+  await page.waitForURL(/\/profile\?bienvenue=1/, { timeout: 25_000 });
+
+  // --- Profil de peau complet ---
+  await page.waitForSelector('#currentProducts', { timeout: 15_000 });
+  await waitText(page, 'Votre compte est prêt');
+  await page.getByRole('button', { name: /^Mixte/ }).click();
+  await page.getByRole('button', { name: /^Modérée/ }).click();
+  await page.getByRole('button', { name: 'Boutons et imperfections' }).click();
+  await page.getByRole('button', { name: 'Ridules et signes de l’âge' }).click();
+  await page.getByRole('button', { name: 'Unifier le teint' }).click();
+  await page.getByRole('button', { name: 'Je porte une protection solaire tous les jours' }).click();
+  await page.getByRole('button', { name: 'Sans parfum' }).click();
+  await page.fill('#currentProducts', 'Nettoyant doux, crème hydratante');
+  await page.fill('#knownAllergies', 'Parfum');
+  await page.locator('label', { hasText: /analyse locale de mes photos de visage/ }).locator('input[type=checkbox]').check();
+  await page.locator('label', { hasText: /assistant IA à utiliser un résumé/ }).locator('input[type=checkbox]').check();
+  await shot(ctx, page, '05-profile-filled');
+
+  // Enregistrer et générer la routine (enchaînement réel UI → API → redirection)
+  await page.getByRole('button', { name: /Enregistrer et générer ma routine/ }).click();
+  await page.waitForURL(/\/routine/, { timeout: 30_000 });
+  await waitText(page, 'Ma routine personnalisée');
+  const stepButtons = page.locator('button[aria-label^="Marquer comme fait"]');
+  await stepButtons.first().waitFor({ state: 'visible', timeout: 15_000 });
+  const stepCount = await stepButtons.count();
+  assert(stepCount >= 3, `Routine trop courte : ${stepCount} étapes`);
+  const body = await page.locator('body').innerText();
+  assert(/Matin/i.test(body) && /Soir/i.test(body), 'La routine doit contenir les groupes Matin et Soir');
+  assert(/SPF|solaire/i.test(body), 'La routine doit mentionner la protection solaire');
+  await shot(ctx, page, '06-routine-generated');
+
+  // Cocher une étape puis vérifier la persistance après rechargement
+  const firstLabel = await stepButtons.first().getAttribute('aria-label');
+  await stepButtons.first().click();
+  await page.locator('button[aria-label^="Marquer comme non fait"]').first().waitFor({ state: 'visible', timeout: 10_000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('button[aria-label^="Marquer comme non fait"]').first().waitFor({ state: 'visible', timeout: 15_000 });
+  ctx.notes.push(`Routine générée : ${stepCount} étapes ; première étape cochée (${firstLabel}) et persistée après rechargement.`);
+
+  // --- Dashboard : données réelles de l'utilisateur ---
+  await page.goto(`${ctx.base}/dashboard`, { waitUntil: 'domcontentloaded' });
+  await waitText(page, 'Camille E2E');
+  const dash = await page.locator('body').innerText();
+  assert(/Vue d’ensemble|Bonjour/i.test(dash), 'Tableau de bord inattendu');
+  await shot(ctx, page, '07-dashboard');
+
+  // --- Déconnexion via la barre latérale ---
+  await page.getByRole('button', { name: /Se déconnecter/ }).first().click();
+  await page.waitForURL(/\/login/, { timeout: 15_000 });
+  await page.goto(`${ctx.base}/dashboard`, { waitUntil: 'domcontentloaded' });
+  await page.waitForURL(/\/login/, { timeout: 15_000 });
+  ctx.notes.push('Déconnexion : session fermée, /dashboard redirige vers /login.');
+  await context.close();
+}
+
+async function scenarioCosmetic(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  const u = await createApiUser('cosmetic');
+  await useSession(context, u.client.cookie);
+
+  await page.goto(`${ctx.base}/scan/cosmetic`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#cosmetic-barcode', { timeout: 15_000 });
+
+  // 1) Code-barres du catalogue local (Paula's Choice BHA)
+  await page.fill('#cosmetic-barcode', '0787734079020');
+  await page.getByRole('button', { name: /Analyser ce produit/ }).click();
+  await page.locator('h2', { hasText: /Paula/i }).first().waitFor({ state: 'visible', timeout: 25_000 });
+  await waitText(page, 'Score global');
+  await waitText(page, 'Détail du score');
+  await waitText(page, 'Lecture de la formule');
+  const body1 = await page.locator('body').innerText();
+  assert(/Reconnaissance \d+ %/.test(body1), 'Taux de reconnaissance absent');
+  assert(/moteur cosmetic-rules-v1/.test(body1), 'Version du moteur cosmétique absente');
+  await shot(ctx, page, '08-cosmetic-barcode');
+
+  // 2) Liste INCI saisie manuellement
+  await page.getByRole('tab', { name: /Liste INCI/ }).click();
+  // Préfixe « ITEST » : cleanupTestData() supprime ces produits manuels créés par le test.
+  await page.fill('#cosmetic-name', 'ITEST Sérum E2E');
+  await page.fill('#cosmetic-brand', 'BELLA E2E');
+  await page.selectOption('#cosmetic-category', 'treatment');
+  await page.fill('#cosmetic-inci', 'Aqua, Glycerin, Niacinamide, Ceramide NP, Panthenol, Phenoxyethanol, Mica');
+  await page.getByRole('button', { name: /Analyser cette formule/ }).click();
+  await page.locator('h2', { hasText: /ITEST Sérum E2E/ }).first().waitFor({ state: 'visible', timeout: 25_000 });
+  const body2 = await page.locator('body').innerText();
+  assert(/Reconnaissance 86 %/.test(body2), 'Reconnaissance attendue à 86 % (6 ingrédients sur 7)');
+  assert(/Niacinamide/.test(body2) && /Atout/.test(body2), 'Niacinamide doit apparaître comme atout');
+  // Les ingrédients non reconnus sont listés dans un bloc repliable : on l'ouvre pour vérifier.
+  const unknownSummary = page.locator('details summary', { hasText: /non reconnu/ }).first();
+  await unknownSummary.waitFor({ state: 'visible', timeout: 10_000 });
+  await unknownSummary.click();
+  const unknownText = await page.locator('details').first().innerText();
+  assert(/Mica/.test(unknownText), 'Les ingrédients non reconnus doivent être listés');
+  await shot(ctx, page, '09-cosmetic-inci');
+
+  // 3) Liste sans aucun ingrédient reconnu → analyse impossible (pas de score trompeur)
+  await page.fill('#cosmetic-name', 'ITEST Liste inconnue E2E');
+  await page.fill('#cosmetic-inci', 'Zzzxq1, Qqqwv2, Vvbnm3');
+  await page.getByRole('button', { name: /Analyser cette formule/ }).click();
+  await waitText(page, /Analyse impossible/i, 25_000);
+  await shot(ctx, page, '10-cosmetic-unknown');
+
+  // 4) Quota du plan Découverte : 3 analyses par jour → la 4e est refusée avec un message clair
+  await page.fill('#cosmetic-inci', 'Aqua, Glycerin, Panthenol, Allantoin, Squalane');
+  await page.getByRole('button', { name: /Analyser cette formule/ }).click();
+  await waitText(page, /Quota atteint/i, 20_000);
+  await shot(ctx, page, '11-cosmetic-quota');
+  ctx.notes.push('Cosmétique : code-barres local, INCI reconnue (86 %), INCI inconnue (« Analyse impossible »), 4e analyse bloquée par le quota (message affiché).');
+  await context.close();
+}
+
+async function scenarioFood(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  const u = await createApiUser('food');
+  await useSession(context, u.client.cookie);
+
+  await page.goto(`${ctx.base}/scan/food`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Pâte à tartiner (Nutella)' }).waitFor({ state: 'visible', timeout: 15_000 });
+  await page.getByRole('button', { name: 'Pâte à tartiner (Nutella)' }).click();
+  // Attendre le résultat réel (le libellé « Repère alimentaire » figure aussi dans l'état vide).
+  await page.locator('h2', { hasText: /Nutella/i }).first().waitFor({ state: 'visible', timeout: 45_000 });
+  await waitText(page, 'Décomposition du repère');
+  const body1 = await page.locator('body').innerText();
+  assert(/Open Food Facts/.test(body1), 'Source Open Food Facts absente');
+  assert(/Nutella/i.test(body1), 'Nom du produit Nutella attendu');
+  assert(/food-rules-v1/.test(body1), 'Version du moteur alimentaire absente');
+  await shot(ctx, page, '12-food-nutella');
+
+  // Code-barres inconnu → message d'erreur explicite, pas de résultat
+  const input = page.getByLabel('Code-barres alimentaire');
+  await input.fill('0000000000000');
+  await page.getByRole('button', { name: /Analyser ce produit/ }).click();
+  await waitText(page, /introuvable/i, 30_000);
+  await shot(ctx, page, '13-food-unknown');
+
+  // Deuxième analyse du même code-barres → servie par le cache local
+  await page.getByRole('button', { name: 'Pâte à tartiner (Nutella)' }).click();
+  await waitText(page, /cache local/i, 30_000);
+  ctx.notes.push('Alimentaire : fiche réelle Open Food Facts (Nutella), code inconnu → erreur explicite, second scan servi par le cache local.');
+  await context.close();
+}
+
+async function scenarioFace(ctx: Ctx): Promise<void> {
+  // a) Sans consentement visage : écran de blocage explicite
+  {
+    const context = await newContext(ctx.browser);
+    const page = await context.newPage();
+    const u = await createApiUser('face-noconsent', { consentFace: false });
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/scan/face`, { waitUntil: 'domcontentloaded' });
+    await waitText(page, 'Autorisez d’abord l’analyse de photos', 20_000);
+    await shot(ctx, page, '14-face-consent-required');
+    await context.close();
+  }
+
+  // b) Avec consentement : import d'une image réelle → le modèle MediaPipe s'exécute dans le navigateur
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  const u = await createApiUser('face-consent');
+  await useSession(context, u.client.cookie);
+  await page.goto(`${ctx.base}/scan/face`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: /Importer une photo/ }).waitFor({ state: 'visible', timeout: 20_000 });
+
+  // Image synthétique unie (aucun visage) : le pipeline réel doit répondre « aucun visage détecté ».
+  const imgPath = path.join(ctx.artifacts, 'e2e-nonface.jpg');
+  await sharp({ create: { width: 640, height: 640, channels: 3, background: { r: 205, g: 170, b: 148 } } }).jpeg({ quality: 85 }).toFile(imgPath);
+  await page.locator('input[type=file]').setInputFiles(imgPath);
+  await waitText(page, /Aucun visage détecté/i, 120_000);
+  const body = await page.locator('body').innerText();
+  assert(/Photo non exploitable en l’état/.test(body), 'Alerte de photo non exploitable attendue');
+  const saveBtn = page.getByRole('button', { name: /Enregistrer ce scan/ });
+  assert((await saveBtn.count()) === 0 || (await saveBtn.first().isDisabled()), 'Le bouton d’enregistrement doit être désactivé sans visage valide');
+  await shot(ctx, page, '15-face-noface');
+  ctx.notes.push('Visage : blocage sans consentement ; avec consentement, le modèle MediaPipe FaceLandmarker (WASM, CPU) s’est chargé et a analysé une image réelle dans Edge → « Aucun visage détecté » (comportement attendu sur une image sans visage). Aucun scan enregistré.');
+  await context.close();
+}
+
+async function scenarioAssistant(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  const u = await createApiUser('assistant');
+  await useSession(context, u.client.cookie);
+
+  await page.goto(`${ctx.base}/assistant`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#assistant-input', { timeout: 20_000 });
+  await waitText(page, 'Comment puis-je vous aider aujourd’hui ?');
+  await shot(ctx, page, '16-assistant-empty');
+
+  const question = 'Bonjour, peux-tu expliquer en deux phrases le rôle de la niacinamide dans ma routine ?';
+  await page.fill('#assistant-input', question);
+  await page.getByRole('button', { name: 'Envoyer le message' }).click();
+  // Attente de la réponse réelle (Ollama local sur CPU : peut prendre 1 à 3 minutes).
+  const answer = page.locator('.chat-bubble.chat-assistant').filter({ hasNotText: 'réfléchit' }).first();
+  await answer.waitFor({ state: 'visible', timeout: 420_000 });
+  const answerText = (await answer.innerText()).trim();
+  assert(answerText.length > 40, `Réponse assistant trop courte : ${answerText}`);
+  const fallback = /Réponse de sécurité prédéfinie/.test(answerText);
+  await shot(ctx, page, '17-assistant-answer');
+
+  // Persistance : rechargement puis réouverture de la conversation depuis l’historique
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#assistant-input', { timeout: 20_000 });
+  const convItem = page.locator('aside [role="button"]').first();
+  await convItem.waitFor({ state: 'visible', timeout: 15_000 });
+  await convItem.click();
+  const persisted = page.locator('.chat-bubble.chat-assistant').filter({ hasNotText: 'réfléchit' }).first();
+  await persisted.waitFor({ state: 'visible', timeout: 20_000 });
+  const persistedText = (await persisted.innerText()).trim();
+  assert(persistedText === answerText, 'La réponse persistée diffère de la réponse affichée');
+  const body = await page.locator('body').innerText();
+  assert(body.includes(question), 'La question de l’utilisateur doit être conservée dans l’historique');
+  await shot(ctx, page, '18-assistant-persisted');
+
+  if (fallback) {
+    ctx.notes.push('ATTENTION : le fournisseur IA réel était indisponible pendant le test ; l’interface a affiché le repli de sécurité explicitement signalé (non compté comme réponse IA).');
+  } else {
+    assert(/Ollama \(local\)/.test(body), 'Le fournisseur Ollama (local) doit être affiché dans l’historique');
+    ctx.notes.push(`Assistant : réponse réelle du modèle local Ollama (${answerText.length} caractères), conversation et message persistés après rechargement.`);
+  }
+  await context.close();
+}
+
+async function scenarioTracking(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  const u = await createApiUser('tracking');
+  await useSession(context, u.client.cookie);
+
+  await page.goto(`${ctx.base}/tracking`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#journal-notes', { timeout: 20_000 });
+
+  // Journal : échelles, sommeil, symptôme, note
+  await page.getByRole('group', { name: 'Confort de la peau' }).getByRole('button', { name: /^4 / }).click();
+  await page.getByRole('group', { name: 'Hydratation' }).getByRole('button', { name: /^3 / }).click();
+  await page.getByRole('group', { name: 'Stress' }).getByRole('button', { name: /^2 / }).click();
+  await page.fill('#journal-sleep', '7.5');
+  await page.getByRole('button', { name: 'Tiraillements', exact: true }).click();
+  await page.fill('#journal-notes', 'Note E2E : peau confortable après la routine du soir.');
+  await page.getByRole('button', { name: /Enregistrer l’entrée/ }).click();
+  await waitText(page, /Entrée du .* enregistrée/, 20_000);
+  await shot(ctx, page, '19-tracking-journal');
+
+  // Persistance du journal après rechargement
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#journal-notes', { timeout: 20_000 });
+  await waitText(page, 'Note E2E : peau confortable après la routine du soir.', 15_000);
+  const journalBody = await page.locator('body').innerText();
+  assert(/Entrée existante — modification/.test(journalBody), 'L’entrée du jour doit être pré-remplie après rechargement');
+
+  // Rappel : activer « Routine du matin » puis enregistrer.
+  // La carte du rappel est le plus proche ancêtre <div> du champ d'heure qui contient un bouton « Enregistrer ».
+  const reminderCard = () =>
+    page.locator('input[aria-label="Heure du rappel Routine du matin"]').locator('xpath=ancestor::div[.//button[normalize-space()="Enregistrer"]][1]');
+  await reminderCard().locator('input[type=checkbox]').check();
+  await reminderCard().getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await reminderCard().getByRole('button', { name: /Enregistré/ }).waitFor({ state: 'visible', timeout: 15_000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#journal-notes', { timeout: 20_000 });
+  await page.locator('input[aria-label="Heure du rappel Routine du matin"]').waitFor({ state: 'visible', timeout: 15_000 });
+  assert(await reminderCard().locator('input[type=checkbox]').isChecked(), 'Le rappel activé doit rester coché après rechargement');
+  await shot(ctx, page, '20-tracking-reminder');
+  ctx.notes.push('Suivi : entrée de journal créée via le formulaire (échelles, sommeil, symptôme, note), persistée et pré-remplie ; rappel « Routine du matin » activé et conservé.');
+  await context.close();
+}
+
+async function scenarioSettingsBillingAdmin(ctx: Ctx): Promise<void> {
+  // a) Paramètres : export RGPD réel téléchargé depuis le navigateur
+  {
+    const context = await newContext(ctx.browser);
+    const page = await context.newPage();
+    const u = await createApiUser('settings');
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/settings`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Exporter toutes mes données/ }).waitFor({ state: 'visible', timeout: 20_000 });
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 20_000 }),
+      page.getByRole('button', { name: /Exporter toutes mes données/ }).click(),
+    ]);
+    const exportPath = path.join(ctx.artifacts, 'export-e2e.json');
+    await download.saveAs(exportPath);
+    const exported = JSON.parse(fs.readFileSync(exportPath, 'utf8'));
+    assert(exported.format === 'bella-export-v1', 'Format d’export inattendu');
+    assert(exported.account.email === u.email, 'L’export doit contenir le compte courant');
+    assert(exported.profile.skin_type === 'combination', 'L’export doit contenir le profil');
+    const raw = fs.readFileSync(exportPath, 'utf8');
+    assert(!raw.includes('scrypt$') && !raw.includes('storage_key') && !raw.includes(TEST_PASSWORD), 'L’export ne doit contenir aucun secret');
+    await waitText(page, /Export généré/);
+    await shot(ctx, page, '21-settings-export');
+    ctx.notes.push(`Export RGPD téléchargé depuis l’interface (${(raw.length / 1024).toFixed(1)} Ko, format bella-export-v1, sans secret).`);
+    await context.close();
+  }
+
+  // b) Abonnement : état non configuré affiché honnêtement, aucun paiement possible
+  {
+    const context = await newContext(ctx.browser);
+    const page = await context.newPage();
+    const u = await createApiUser('billing');
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/billing`, { waitUntil: 'domcontentloaded' });
+    const stripeConfigured = !!(process.env.STRIPE_SECRET_KEY || '').trim();
+    if (!stripeConfigured) {
+      // Attendre le chargement réel de l'état de facturation (l'en-tête du plan est rendu côté serveur).
+      await waitText(page, /Paiements en ligne indisponibles sur cette installation/, 20_000);
+    } else {
+      await waitText(page, /Stripe en mode test|Paiements en ligne indisponibles/, 20_000);
+    }
+    const body = await page.locator('body').innerText();
+    if (!stripeConfigured) {
+      assert(/Aucune clé Stripe n’est configurée|Aucune clé Stripe n'est configurée/.test(body), 'L’absence de configuration Stripe doit être affichée');
+      assert(/Aucun paiement ne peut être effectué/.test(body), 'La page doit indiquer qu’aucun paiement n’est possible');
+    }
+    const planButtons = page.getByRole('button', { name: /Choisir|Démo|paiement test/i });
+    const enabledPlanButtons = await planButtons.evaluateAll((els) => els.filter((e) => !(e as HTMLButtonElement).disabled).length);
+    if (!stripeConfigured && process.env.ALLOW_BILLING_DEMO !== 'true') {
+      assert(enabledPlanButtons === 0, 'Aucun bouton de souscription ne doit être actif sans configuration Stripe');
+    }
+    await shot(ctx, page, '22-billing');
+    ctx.notes.push(`Abonnement : état « Stripe non configuré » affiché, ${enabledPlanButtons} bouton(s) de souscription actif(s).`);
+    await context.close();
+  }
+
+  // c) Administration : accès refusé aux membres, actions réelles de l'admin sur un compte de test
+  {
+    const target = await createApiUser('admin-target');
+    const simpleCtx = await newContext(ctx.browser);
+    const simplePage = await simpleCtx.newPage();
+    await useSession(simpleCtx, target.client.cookie);
+    await simplePage.goto(`${ctx.base}/admin`, { waitUntil: 'domcontentloaded' });
+    await waitText(simplePage, 'Accès administrateur requis', 20_000);
+    await shot(ctx, simplePage, '23-admin-forbidden');
+    await simpleCtx.close();
+
+    const adminCtx = await newContext(ctx.browser);
+    const page = await adminCtx.newPage();
+    await page.goto(`${ctx.base}/login`, { waitUntil: 'domcontentloaded' });
+    await page.fill('#email', process.env.ADMIN_EMAIL || 'admin@bella.local');
+    await page.fill('#password', process.env.ADMIN_PASSWORD || '');
+    await page.getByRole('button', { name: /Se connecter/ }).click();
+    await page.waitForURL(/\/dashboard/, { timeout: 25_000 });
+    await page.goto(`${ctx.base}/admin`, { waitUntil: 'domcontentloaded' });
+    await waitText(page, 'Tableau de bord administrateur', 25_000);
+    const row = page.locator('tbody tr', { hasText: target.email }).first();
+    await row.waitFor({ state: 'visible', timeout: 15_000 });
+    await row.getByRole('button', { name: 'Désactiver', exact: true }).click();
+    await row.getByRole('button', { name: 'Réactiver', exact: true }).waitFor({ state: 'visible', timeout: 15_000 });
+    const disabledRowText = await row.innerText();
+    assert(/Désactivé/.test(disabledRowText), 'Le statut « Désactivé » doit apparaître après l’action admin');
+    await shot(ctx, page, '24-admin-disabled');
+    // Le compte désactivé ne peut plus se connecter via l'interface
+    const loginCtx = await newContext(ctx.browser);
+    const loginPage = await loginCtx.newPage();
+    await loginPage.goto(`${ctx.base}/login`, { waitUntil: 'domcontentloaded' });
+    await loginPage.fill('#email', target.email);
+    await loginPage.fill('#password', target.password);
+    await loginPage.getByRole('button', { name: /Se connecter/ }).click();
+    await waitText(loginPage, /désactivé/i, 20_000);
+    await shot(ctx, loginPage, '25-login-disabled');
+    await loginCtx.close();
+    // Réactivation
+    await row.getByRole('button', { name: 'Réactiver', exact: true }).click();
+    await row.getByRole('button', { name: 'Désactiver', exact: true }).waitFor({ state: 'visible', timeout: 15_000 });
+    const auditBody = await page.locator('body').innerText();
+    assert(/admin\.user_update/.test(auditBody), 'L’action admin doit apparaître dans le journal d’audit');
+    await shot(ctx, page, '26-admin-reactivated');
+    ctx.notes.push('Administration : membre → « Accès administrateur requis » ; admin → désactivation d’un compte de test (connexion refusée), réactivation, action visible dans le journal d’audit.');
+    await adminCtx.close();
+  }
+
+  // d) Suppression définitive du compte depuis les paramètres
+  {
+    const context = await newContext(ctx.browser);
+    const page = await context.newPage();
+    const u = await createApiUser('delete');
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/settings`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Je souhaite supprimer mon compte/ }).click();
+    await page.fill('#delete-password', u.password);
+    await page.fill('#delete-confirm', 'SUPPRIMER');
+    await shot(ctx, page, '27-settings-delete-confirm');
+    await page.getByRole('button', { name: /Supprimer définitivement mon compte/ }).click();
+    await page.waitForURL((url) => url.pathname === '/' && url.searchParams.get('compte') === 'supprime', { timeout: 25_000 });
+    const rows = await dbQuery('SELECT id FROM users WHERE id = $1', [u.user.id]);
+    assert(rows.length === 0, 'Le compte doit être supprimé de la base');
+    const relogin = await new TestClient(BASE, nextTestIp()).post('/api/auth/login', { email: u.email, password: u.password });
+    assert(relogin.status === 401, `Connexion après suppression : statut ${relogin.status} au lieu de 401`);
+    await shot(ctx, page, '28-account-deleted');
+    ctx.notes.push('Suppression de compte : confirmation mot de passe + « SUPPRIMER », redirection vers l’accueil, compte effacé de la base, connexion refusée (401).');
+    await context.close();
+  }
+}
+
+async function scenarioMobile(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser, { viewport: { width: 390, height: 844 }, isMobile: true });
+  const page = await context.newPage();
+  const overflow = async () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+  await page.goto(`${ctx.base}/`, { waitUntil: 'domcontentloaded' });
+  await page.locator('h1').first().waitFor({ state: 'visible' });
+  assert((await overflow()) <= 1, 'Débordement horizontal sur la landing mobile');
+  await shot(ctx, page, '29-mobile-landing');
+
+  const u = await createApiUser('mobile');
+  await useSession(context, u.client.cookie);
+  await page.goto(`${ctx.base}/dashboard`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Ouvrir le menu' }).waitFor({ state: 'visible', timeout: 20_000 });
+  assert((await overflow()) <= 1, 'Débordement horizontal sur le tableau de bord mobile');
+  await shot(ctx, page, '30-mobile-dashboard');
+  await page.getByRole('button', { name: 'Ouvrir le menu' }).click();
+  await page.getByRole('link', { name: 'Ma routine' }).first().waitFor({ state: 'visible', timeout: 10_000 });
+  await shot(ctx, page, '31-mobile-menu');
+  await page.getByRole('link', { name: 'Ma routine' }).first().click();
+  await page.waitForURL(/\/routine/, { timeout: 15_000 });
+  await waitText(page, 'Ma routine personnalisée');
+  assert((await overflow()) <= 1, 'Débordement horizontal sur la page routine mobile');
+
+  await page.goto(`${ctx.base}/scan/cosmetic`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#cosmetic-barcode', { timeout: 15_000 });
+  assert((await overflow()) <= 1, 'Débordement horizontal sur le scanner cosmétique mobile');
+  await shot(ctx, page, '32-mobile-cosmetic');
+  ctx.notes.push('Mobile 390×844 : landing, tableau de bord, menu, routine et scanner cosmétique sans débordement horizontal.');
+  await context.close();
+}
+
+// ============================================================
+// Orchestration
+// ============================================================
+
+const SCENARIOS: Array<{ name: string; run: (ctx: Ctx) => Promise<void> }> = [
+  { name: 'public-landing-legal', run: scenarioPublic },
+  { name: 'register-profile-routine', run: scenarioRegisterProfileRoutine },
+  { name: 'scan-cosmetic', run: scenarioCosmetic },
+  { name: 'scan-food', run: scenarioFood },
+  { name: 'scan-face-mediapipe', run: scenarioFace },
+  { name: 'assistant-ia', run: scenarioAssistant },
+  { name: 'tracking-journal-reminders', run: scenarioTracking },
+  { name: 'settings-billing-admin-delete', run: scenarioSettingsBillingAdmin },
+  { name: 'mobile-responsive', run: scenarioMobile },
+];
+
+async function main(): Promise<void> {
+  fs.mkdirSync(ARTIFACTS, { recursive: true });
+  // Repart d'un dossier de captures propre pour ce passage (les anciennes captures ne sont pas conservées).
+  for (const f of fs.readdirSync(ARTIFACTS)) {
+    if (/\.(png|json|md)$/i.test(f) || f === 'e2e-nonface.jpg') fs.rmSync(path.join(ARTIFACTS, f), { force: true });
+  }
+
+  const browserPath = findBrowser();
+  console.log(`[e2e] navigateur : ${browserPath}`);
+  let server: StartedServer | null = null;
+  let browser: Browser | null = null;
+  const results: ScenarioResult[] = [];
+  const startedAt = new Date();
+
+  try {
+    server = await startTestServer({ port: E2E_PORT, url: BASE });
+    console.log(`[e2e] serveur : ${server.baseUrl}${server.spawned ? ' (démarré par le harnais)' : ' (réutilisé)'}`);
+    browser = await chromium.launch({ executablePath: browserPath, headless: true, args: ['--no-first-run', '--disable-features=msEdgeFirstRunExperience'] });
+    const browserVersion = browser.version();
+    console.log(`[e2e] version navigateur : ${browserVersion}`);
+
+    for (const sc of SCENARIOS) {
+      const t0 = Date.now();
+      const ctx: Ctx = { browser, base: BASE, runId: RUN_ID, artifacts: ARTIFACTS, screenshots: [], notes: [] };
+      const consoleErrors: string[] = [];
+      const pageErrors: string[] = [];
+      // Capture les erreurs console/page de tous les onglets du scénario (contextes créés via newContext).
+      diagnostics = { consoleErrors, pageErrors };
+
+      let result: ScenarioResult;
+      try {
+        await sc.run(ctx);
+        // Les réponses HTTP 4xx attendues (quota, code inconnu) et les journaux « INFO:/WARNING: » de MediaPipe/TFLite
+        // (émis sur console.error par la bibliothèque) ne sont pas des erreurs applicatives.
+        const unexpectedConsole = consoleErrors.filter(
+          (e) => !/Failed to load resource/i.test(e) && !/^(INFO|WARNING):/.test(e.trim()) && !/TensorFlow Lite/i.test(e),
+        );
+        result = {
+          name: sc.name,
+          ok: pageErrors.length === 0 && unexpectedConsole.length === 0,
+          durationMs: Date.now() - t0,
+          notes: ctx.notes,
+          consoleErrors,
+          pageErrors,
+          screenshots: ctx.screenshots,
+          error: pageErrors.length || unexpectedConsole.length ? `Erreurs navigateur : ${[...pageErrors, ...unexpectedConsole].slice(0, 3).join(' | ')}` : undefined,
+        };
+      } catch (e) {
+        result = {
+          name: sc.name,
+          ok: false,
+          durationMs: Date.now() - t0,
+          notes: ctx.notes,
+          consoleErrors,
+          pageErrors,
+          screenshots: ctx.screenshots,
+          error: e instanceof Error ? e.message : String(e),
+        };
+      }
+      results.push(result);
+      console.log(`[e2e] ${result.ok ? 'OK  ' : 'ÉCHEC'} ${sc.name} (${(result.durationMs / 1000).toFixed(1)} s)${result.error ? ` — ${result.error}` : ''}`);
+      for (const n of result.notes) console.log(`        · ${n}`);
+    }
+  } finally {
+    if (browser) await browser.close().catch(() => undefined);
+    if (server) await server.stop().catch(() => undefined);
+    await cleanupTestData().catch((e) => console.warn(`[e2e] nettoyage : ${e instanceof Error ? e.message : e}`));
+    await closeDb().catch(() => undefined);
+  }
+
+  const finishedAt = new Date();
+  const okCount = results.filter((r) => r.ok).length;
+  const report = {
+    startedAt: startedAt.toISOString(),
+    finishedAt: finishedAt.toISOString(),
+    baseUrl: BASE,
+    browser: findBrowser(),
+    runId: RUN_ID,
+    total: results.length,
+    passed: okCount,
+    failed: results.length - okCount,
+    scenarios: results,
+  };
+  fs.writeFileSync(path.join(ARTIFACTS, 'rapport.json'), JSON.stringify(report, null, 2), 'utf8');
+
+  const md: string[] = [];
+  md.push('# Rapport E2E — BELLA');
+  md.push('');
+  md.push(`- Date : ${finishedAt.toLocaleString('fr-FR')}`);
+  md.push(`- Navigateur : ${path.basename(report.browser)} (headless, playwright-core)`);
+  md.push(`- Serveur : ${BASE} (build de production \`next start\`)`);
+  md.push(`- Scénarios : ${okCount}/${results.length} réussis`);
+  md.push('');
+  md.push('| Scénario | Statut | Durée | Notes |');
+  md.push('|---|---|---|---|');
+  for (const r of results) {
+    md.push(`| ${r.name} | ${r.ok ? 'Réussi' : 'ÉCHEC'} | ${(r.durationMs / 1000).toFixed(1)} s | ${(r.error || r.notes.join(' ') || '').replace(/\|/g, '\\|').replace(/\n/g, ' ')} |`);
+  }
+  md.push('');
+  md.push('## Captures');
+  md.push('');
+  for (const r of results) for (const s of r.screenshots) md.push(`- \`${s}\` (${r.name})`);
+  md.push('');
+  md.push('## Erreurs console collectées (toutes, y compris réponses HTTP attendues)');
+  md.push('');
+  for (const r of results) {
+    if (r.consoleErrors.length === 0 && r.pageErrors.length === 0) continue;
+    md.push(`### ${r.name}`);
+    for (const e of r.pageErrors) md.push(`- pageerror : ${e}`);
+    for (const e of r.consoleErrors) md.push(`- console : ${e.replace(/\n/g, ' ').slice(0, 300)}`);
+    md.push('');
+  }
+  fs.writeFileSync(path.join(ARTIFACTS, 'rapport.md'), md.join('\n'), 'utf8');
+
+  console.log(`[e2e] ${okCount}/${results.length} scénarios réussis — rapport : ${path.join(ARTIFACTS, 'rapport.md')}`);
+  if (okCount !== results.length) process.exitCode = 1;
+}
+
+main().catch((e) => {
+  console.error('[e2e] échec global :', e);
+  process.exitCode = 1;
+});
