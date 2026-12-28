@@ -25,6 +25,7 @@ audit/screenshots/
 # Artefacts de test
 tests/e2e/artifacts/
 tests/e2e/.auth/
+tests/.tmp/
 
 # Modèles et WASM téléchargés (recréés par `npm run setup` / `npm run models`)
 public/mediapipe/

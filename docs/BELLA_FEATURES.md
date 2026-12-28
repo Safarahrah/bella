@@ -20,8 +20,9 @@ Légende de l'état : **Testé** = vérifié par un test automatisé exécuté a
 | Rate limiting | Inscription 8/h/IP, connexion 20/15 min/IP, plus limites par route et par utilisateur | Testé (intégration : 429) |
 | Protection des pages privées | Redirection serveur vers `/login` sans session | Testé (E2E) |
 | Compte désactivé | Connexion refusée (403), sessions supprimées | Testé (intégration + E2E) |
-| Export RGPD | `GET /api/account` : format `bella-export-v1`, téléchargement depuis les réglages, sans hash ni secret | Testé (intégration + E2E) |
-| Suppression définitive | Mot de passe + « SUPPRIMER », cascade base + suppression des fichiers, redirection `/?compte=supprime` | Testé (intégration + E2E) |
+| Export RGPD | `GET /api/account` : format `bella-export-v1`, téléchargement depuis les réglages, sans hash ni secret ; inclut `oauthAccounts` (liaison Google sans jeton) | Testé (intégration + E2E) |
+| Suppression définitive | Mot de passe + « SUPPRIMER » (compte avec mot de passe), ou session + « SUPPRIMER » pour un compte créé uniquement via Google ; cascade base (dont `oauth_accounts`) + suppression des fichiers, redirection `/?compte=supprime` | Testé (intégration + E2E) |
+| Connexion / inscription Google | Bouton « Continuer avec Google » sur `/login` et `/register` ; OAuth 2.0 natif (PKCE, state/nonce signés, `id_token` vérifié via JWKS), réutilise les sessions BELLA ; création de compte ou liaison par e-mail vérifié ; erreurs → `/login?oauth=…` | Testé avec faux fournisseur (16 tests d'intégration + 20 tests unitaires) ; **non testé avec un vrai consentement Google** (identifiants réels absents) |
 
 ## 3. Profil de peau
 
@@ -69,7 +70,8 @@ Légende de l'état : **Testé** = vérifié par un test automatisé exécuté a
 - Prompt système prudent : français, 150–250 mots, pas de diagnostic, orientation médicale en cas de signes d'alerte, prudence grossesse, pas de mélange d'actifs, SPF, pas d'images.
 - Détection heuristique de sujets sensibles (urgence psychologique, urgence allergique, orientation médicale, grossesse) enregistrée dans `messages.safety_flag`.
 - Repli de sécurité en cas d'indisponibilité totale : message explicitement étiqueté « Réponse de sécurité prédéfinie », `fallback: true`, non compté dans le quota.
-- **État** : Testé (intégration + E2E : réponse réelle Ollama enregistrée, persistance et réouverture). Gemini/OpenAI : implémentés, non validés faute de clé/503.
+- **Contexte produits réel (27/12/2026)** : chaque réponse reçoit le profil, la routine active, les produits ajoutés, les recommandations vérifiées, les derniers scans et les analyses réelles du catalogue local (INCI, score, allergies / ingrédients à éviter) avec des règles anti-invention (`AI_PRODUCT_RULES`). La réponse API expose `grounding` (`products`, `recommendations`, `routineSteps` réellement transmis) ; l'interface et le prompt distinguent les données vérifiées (badge « Recommandation vérifiée », moteur `reco-rules-v1`) des suggestions rédigées par l'IA (`aiNote`). Voir section 14.4 et `BELLA_AI_MODELS.md`.
+- **État** : Testé (intégration + E2E finale : réponse réelle Ollama locale enregistrée, persistance et réouverture). Gemini : implémenté et exercé une fois en repli automatique réel lors d'un E2E (réponse tronquée par l'ancien budget de sortie de 800 jetons, porté à 2048 depuis, non rejoué après correction). OpenAI : implémenté, non validé faute de clé.
 
 ## 7. Suivi, journal et rappels (`/tracking`)
 
@@ -85,10 +87,14 @@ Légende de l'état : **Testé** = vérifié par un test automatisé exécuté a
 - Vue d'ensemble : plan et quotas, profil cutané, routine du jour avec case à cocher, notifications non lues, dernières analyses (cosmétique, alimentaire, visage), courbe de confort.
 - **État** : Testé (intégration : forme de la réponse, plan, profil ; E2E : affichage du prénom, captures).
 
-## 9. Catalogue (`/catalog`)
+## 9. Catalogue enrichi et fiche produit (`/catalog`, `/catalog/[id]`)
 
-- Liste des produits internes avec filtres par catégorie et recherche.
-- **État** : Implémenté ; la route `GET /api/products` est couverte indirectement ; pas de scénario E2E dédié.
+- Catalogue local : produits Open Beauty Facts (source `open_beauty_facts`, licence ODbL 1.0) et saisies manuelles (`manual`, source affichée « Saisie locale »). Recherche par nom, marque, code-barres, type et catégorie ; filtre par catégorie ; pagination.
+- Par produit : statut de la fiche (`complete`, `partial`, `missing_inci`, `manual`), complétude, champs manquants, dernière synchronisation, présence d'INCI ; score et sous-scores recalculés pour le profil courant uniquement si une INCI est disponible (sinon « Non analysable »).
+- Recherche étendue Open Beauty Facts (« Étendre la recherche à Open Beauty Facts ») : nom, marque, catégorie, code-barres ; résultats mis en cache, priorisés peau/visage/corps/hygiène, **jamais importés automatiquement** ; bouton « Importer la fiche » (import contrôlé, anti-doublon).
+- Fiche détaillée : photo, provenance (source, identifiant source, URL, dates, labels, pays, licence ODbL), analyse `cosmetic-rules-v1` (score, sous-scores, drapeaux, détail du calcul), INCI complète et ingrédients reconnus / non reconnus, conseils d'usage, ajout / retrait / période dans la routine (« Ajouter à ma routine »), formulaire de signalement (6 types de problème) avec historique personnel.
+- INCI manquante → aucun score, ajout à la routine refusé (422), signalement possible. Erreurs API (429, 5xx, timeout, JSON invalide) → message clair, cache d'erreur, repli local si possible, quota de scan non consommé.
+- **État** : Testé (unitaire `obf.test.ts`, intégration `products-obf.test.ts` 10 tests, E2E `catalog-recommendations-routine`).
 
 ## 10. Abonnement et facturation (`/billing`)
 
@@ -105,8 +111,8 @@ Légende de l'état : **Testé** = vérifié par un test automatisé exécuté a
 
 ## 12. Réglages (`/settings`)
 
-- Compte (e-mail, plan, ancienneté), état des consentements avec lien vers le profil pour les modifier, historique des versions du profil, export RGPD téléchargeable, suppression définitive avec confirmation renforcée. Il n'existe pas de changement de mot de passe en libre-service (non implémenté).
-- **État** : Export et suppression testés (intégration + E2E) ; l'historique de profil et les consentements sont couverts par les tests d'intégration du profil. Voir `BELLA_SECURITY.md` pour les limites.
+- Compte (e-mail, **méthode de connexion** : « Google », « Google + mot de passe » ou « E-mail et mot de passe », plan, ancienneté), état des consentements avec lien vers le profil pour les modifier, historique des versions du profil, export RGPD téléchargeable, suppression définitive avec confirmation renforcée. Pour un compte créé uniquement via Google, le champ « mot de passe » de suppression est remplacé par une explication (pas de mot de passe BELLA) ; un compte avec mot de passe exige toujours celui-ci. Il n'existe pas de changement de mot de passe en libre-service (non implémenté).
+- **État** : Export et suppression testés (intégration + E2E, y compris compte Google-only sans mot de passe et compte mot de passe relié à Google refusé sans mot de passe) ; l'historique de profil et les consentements sont couverts par les tests d'intégration du profil. Voir `BELLA_SECURITY.md` pour les limites.
 
 ## 13. Limites fonctionnelles connues
 
@@ -115,3 +121,49 @@ Légende de l'état : **Testé** = vérifié par un test automatisé exécuté a
 - Pas de scan maquillage/cheveux ni de boutique.
 - L'analyse de visage n'a pas été validée sur un panel de vraies photos.
 - Le limiteur de débit est en mémoire, par instance, et fait confiance à `X-Forwarded-For` (à corriger avant exposition publique).
+- Open Beauty Facts est une base collaborative : fiches possiblement incomplètes ou erronées (la complétude et les champs manquants sont affichés) ; le catalogue local reste limité aux produits importés ou saisis (pas d'import massif).
+- Les recommandations sont calculées sur le catalogue local : avec les 19 produits seed, certaines étapes peuvent manquer (`gaps` explicites) ; elles s'enrichissent au fil des imports ou saisies manuelles.
+- Google OAuth 2.0 : un vrai consentement Google n'a pas encore été joué (identifiants absents, aucun déploiement) ; pas de « définir un mot de passe » ni de dissociation Google pour un compte Google-only ; pas de suppression du lien Google en libre-service.
+
+## 14. Recommandations personnalisées et enrichissement Open Beauty Facts (26–27/12/2026)
+
+### 14.1 Moteur de recommandations (`/api/recommendations`, `src/lib/engine/recommendations.ts`, `reco-rules-v1`)
+
+- Entrées : profil complet (type de peau, sensibilité, préoccupations, objectifs, imperfections, préférences, produits actuels, allergies déclarées, ingrédients à éviter, grossesse/allaitement), routine générée (étapes matin/soir) et produits ajoutés à la routine, catalogue local, INCI réelles.
+- Exclusions absolues : tout allergène déclaré ou ingrédient à éviter → produit écarté (`excluded[].kind = 'allergen' | 'avoid'`), jamais proposé. La détection couvre l'INCI, les alias, les regroupements parfum (`Parfum`, `Limonene`…), le nom affiché français (`displayName`) et tolère casse, accents et pourcentages (« Salicylic Acid 2% », « acide salicylique (BHA) »). Grossesse/allaitement : produits avec ingrédient `avoid`/`caution` écartés. Peau sensible (`sensitivity = high`) : adéquation < 55 écartée. Solaire : uniquement si un filtre UV reconnu figure dans l'INCI. Ingrédient interdit UE : écarté. Fiche sans INCI : non analysable, écartée avec motif.
+- Anti-doublon : une étape déjà couverte par la routine générée ou par un produit ajouté n'est jamais reproposée ; un même produit peut couvrir la même catégorie matin et soir ; un seul produit par étape ; soins optionnels limités (`maxOptional` 0–2, défaut 1 ; `short_routine` → 0) ; routine complète → aucune proposition (« Aucun produit à ajouter »).
+- Explications : chaque proposition porte `kind: 'verified'`, badge « Recommandation vérifiée », `reasons` (score d'adéquation, actifs contenus, bénéfices), `cautions`, `matchedActives`, `missingInfo`, `subscores`, `score`, `disclaimer` (« ne constituent pas un avis médical », aucune promesse « sans risque » ou « hypoallergénique »), `aiNote` rappelant que la proposition est calculée par règles et non générée par IA. Les produits écartés sont listés dans un bloc repliable.
+- Le moteur ne pousse pas à l'achat : étapes essentielles d'abord, optionnels parcimonieux, produit déjà possédé privilégié.
+
+### 14.2 Interface
+
+- Panneau `RecommendationsPanel` réutilisé dans le catalogue (3 premières), le tableau de bord (3 premières) et la page routine (complet, ancre `#recommandations`), avec bouton « Ajouter à ma routine » (période matin / soir / les deux), messages de vigilance et lien vers la fiche.
+- Page routine : section « Produits ajoutés par moi » (période modifiable, retrait, avertissements liés au profil), recalcul des recommandations après ajout.
+- Scan cosmétique : lien direct vers la fiche produit complète quand le code-barres correspond à un produit du catalogue.
+
+### 14.3 Enrichissement Open Beauty Facts
+
+- Client `src/lib/obf.ts` : API officielle `https://world.openbeautyfacts.org/` (v2), timeout configurable (`OBF_TIMEOUT_MS`), User-Agent BELLA, cache PostgreSQL `obf_cache` (fiches 7 jours, recherches 24 h, erreurs temporisées : 429/5xx selon `Retry-After`), journal `obf_sync_runs` (mode, requête, statut, compteurs, champs protégés).
+- Import contrôlé (`importObfProduct`) : jamais d'import massif du catalogue ; après scan si absent ou sur action explicite « Importer la fiche » ; doublons détectés par code-barres, identifiant source puis nom + marque normalisés (même nom/marque avec un code-barres différent = produits distincts) ; fusion `mergeObfIntoExisting` qui ne remplace jamais les champs listés dans `manual_fields` ni un produit `data_status='manual'`, une valeur OBF vide n'efface pas le local, une catégorie `other` ne dégrade pas une catégorie établie, provenance et date de synchronisation toujours mises à jour. Résultat `imported | updated | skipped`.
+- Fiches incomplètes (sans INCI) : importées en `missing_inci` pour consultation et signalement, jamais notées ni ajoutées à la routine (422).
+- Signalements (`product_feedback`) : 6 types, 1000 caractères maximum, visibles uniquement par leur auteur, exportés dans l'export RGPD, supprimés avec le compte (`ON DELETE CASCADE`).
+
+### 14.4 IA contextualisée
+
+- L'assistant reçoit un contexte produits réel (`src/lib/ai-context.ts`) : profil, routine active, produits ajoutés, analyses réelles, allergies / ingrédients à éviter, ainsi que des règles renforcées (`AI_PRODUCT_RULES`) : ne jamais inventer composition, propriété ou résultat clinique, signaler les informations insuffisantes, ne jamais recommander un allergène déclaré ni contredire le moteur de règles, distinguer les faits vérifiés des suggestions (badge « Recommandation vérifiée » et `aiNote` du moteur `reco-rules-v1` ; `grounding: { products, recommendations, routineSteps }` dans la réponse API indique les données réellement transmises au modèle ; `notice` est réservé au repli de sécurité). Voir `BELLA_AI_MODELS.md`.
+
+### 14.5 Visuels et scan 3D
+
+- Photos fournies par la fondatrice (`1.jpeg`, `2.jpeg`) optimisées (Sharp, 720×1280, JPEG qualité 82) dans `public/images/bella-portrait-1.jpg` et `bella-portrait-2.jpg`.
+- Composant `ScanPortrait` (CSS/SVG, aucun JS client) : surcouche de « scannage 3D » (grille, maillage de repères, faisceau animé, coins de visée), désactivée avec `prefers-reduced-motion`. Utilisé sur la page d'accueil (hero + section `#catalogue`), le tableau de bord et le scan visage (états sans résultat). Purement illustratif : aucune mesure n'est calculée sur ces photos, ce qui est indiqué dans les textes et les pages légales. Les anciens visages SVG et métriques factices ont été retirés.
+- Textes de la page d'accueil actualisés (méthode, fonctionnalités, FAQ, catalogue, tarifs, confidentialité) sans modifier les sections ancrées attendues par les tests (`#methode`, `#fonctionnalites`, `#confidentialite`, `#tarifs`, `#faq`).
+
+## 15. Connexion et inscription avec Google OAuth 2.0 (27/12/2026)
+
+- **Parcours utilisateur** : sur `/login` et `/register`, bouton « Continuer avec Google » (logo G, style BELLA) au-dessus d'un séparateur « ou avec une adresse e-mail », avec mention des CGU et de la politique de confidentialité (et du fait que BELLA ne fournit pas de diagnostic médical à l'inscription). Le bouton est un lien serveur vers `/api/auth/google/start` : aucun script Google n'est chargé dans le navigateur.
+- **Connexion** : si l'e-mail Google vérifié correspond à un compte BELLA existant, la session de ce compte est ouverte (mot de passe inchangé, nom conservé) et la liaison Google est enregistrée (`oauth_accounts`). Si le compte est déjà relié (même identifiant Google `sub`), la connexion est directe, même si l'e-mail a changé côté Google (l'e-mail du compte BELLA n'est pas modifié).
+- **Inscription** : au premier consentement avec un e-mail inconnu, BELLA crée un compte `email_verified=true`, sans mot de passe BELLA utilisable (marqueur `!google-oauth`), avec l'abonnement Découverte gratuit, puis redirige vers `/profile?bienvenue=1` pour compléter le profil de peau. La destination `next` (chemin interne uniquement) est respectée pour une connexion à un compte existant.
+- **Déconnexion** : identique au parcours classique (`POST /api/auth/logout`, suppression de la session et du cookie) ; les pages privées redirigent vers `/login` sans session.
+- **Erreurs** : redirection vers `/login?oauth=…` avec message clair : `indisponible` (Google non configuré : identifiants absents ou placeholder), `refus` (consentement annulé), `state` (état absent/altéré/expiré), `desactive` (compte désactivé), `email_non_verifie` (e-mail Google non vérifié), `erreur` (échange, jeton ou erreur interne). Aucun détail technique n'est exposé.
+- **Configuration** : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AUTH_URL`, `AUTH_SECRET` (déjà généré) ; migration additive `003_google_oauth.sql` (`oauth_accounts`). Procédure Google Cloud Console et variables Vercel : `BELLA_DEPLOYMENT.md` §6.
+- **Limites** : pas de vrai consentement Google testé (faux fournisseur local uniquement) ; pas de mot de passe BELLA pour un compte Google-only (ni d'écran pour en définir un) ; pas de dissociation Google ; voir `BELLA_SECURITY.md` §8–§9.

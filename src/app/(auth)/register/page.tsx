@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api, errMsg } from '@/lib/client';
 import { Alert, Spinner } from '@/components/ui';
+import { GoogleAuthButton } from '@/components/GoogleAuthButton';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -43,6 +44,15 @@ export default function RegisterPage() {
       <h1 style={{ fontSize: 40, margin: '0 0 8px' }}>Créer votre espace</h1>
       <p style={{ color: 'var(--muted)', fontSize: 15, marginBottom: 22 }}>Gratuit, sans carte bancaire. Vous pourrez compléter votre profil de peau juste après.</p>
       {error && <div style={{ marginBottom: 16 }}><Alert kind="danger">{error}</Alert></div>}
+      <GoogleAuthButton />
+      <p className="hint" style={{ margin: '8px 0 0', fontSize: 12, textAlign: 'center' }}>
+        En continuant avec Google, vous acceptez les <Link href="/legal/terms" target="_blank" style={{ color: 'var(--forest)', textDecoration: 'underline' }}>conditions d’utilisation</Link> et la <Link href="/legal/privacy" target="_blank" style={{ color: 'var(--forest)', textDecoration: 'underline' }}>politique de confidentialité</Link>, et vous comprenez que BELLA ne fournit pas de diagnostic médical.
+      </p>
+      <div className="row" style={{ gap: 10, margin: '18px 0 16px', color: 'var(--muted)', fontSize: 12.5, fontWeight: 700 }}>
+        <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
+        ou avec une adresse e-mail
+        <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
+      </div>
       <form onSubmit={submit} className="stack" style={{ gap: 15 }}>
         <div>
           <label className="label" htmlFor="name">Prénom ou pseudonyme</label>

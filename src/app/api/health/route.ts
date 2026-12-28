@@ -2,6 +2,7 @@ import { json } from '@/lib/http';
 import { queryOne } from '@/lib/db';
 import { aiStatus } from '@/lib/ai';
 import { billingStatus } from '@/lib/stripe';
+import { isGoogleOAuthConfigured } from '@/lib/google-oauth';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +24,7 @@ export async function GET() {
         database: db === 'up',
         encryptionKeyConfigured: /^[0-9a-fA-F]{64}$/.test(process.env.DATA_ENCRYPTION_KEY || ''),
         authSecretConfigured: (process.env.AUTH_SECRET || '').length >= 32,
+        googleOAuthConfigured: isGoogleOAuthConfigured(),
         ai: { configured: ai.configured, provider: ai.provider, available: ai.available },
         billing: { configured: billing.configured, testMode: billing.testMode, webhookConfigured: billing.webhookConfigured, pricesConfigured: billing.pricesConfigured },
         email: { configured: !!(process.env.RESEND_API_KEY || '').trim() },

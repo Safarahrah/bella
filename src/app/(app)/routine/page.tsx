@@ -3,11 +3,19 @@
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  Sparkles, Sun, Moon, RefreshCw, CheckCircle2, Circle, ArrowRight, Info, AlertTriangle, ShieldAlert, Clock, Lightbulb, UserRound,
+  Sparkles, Sun, Moon, RefreshCw, CheckCircle2, Circle, ArrowRight, Info, AlertTriangle, ShieldAlert, Clock, Lightbulb, UserRound, Trash2, FlaskConical,
 } from 'lucide-react';
 import { api, errMsg, todayISO, cx } from '@/lib/client';
 import { Alert, EmptyState, LoadingBlock, PageHeader, Spinner } from '@/components/ui';
+import { RecommendationsPanel } from '@/components/RecommendationsPanel';
 import { DISCLAIMER_ROUTINE } from '@/lib/constants';
+
+interface RoutineProduct {
+  id: string; productId: string; period: 'am' | 'pm' | 'both'; createdAt: string;
+  product: { id: string; name: string; brand: string; image_url: string | null; barcode: string | null; category: string };
+  warnings: string[];
+}
+const PERIOD_LABEL: Record<string, string> = { am: 'Matin', pm: 'Soir', both: 'Matin et soir' };
 
 interface Step {
   key: string; period: 'am' | 'pm'; order: number; title: string; productId: string; productName: string; brand: string; category: string;
@@ -23,18 +31,25 @@ export default function RoutinePage() {
   const [routine, setRoutine] = useState<Routine | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [logs, setLogs] = useState<Array<{ log_date: string; period: string; step_key: string }>>([]);
+  const [products, setProducts] = useState<RoutineProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const [prodMsg, setProdBusy] = useState('');
+  const [recoVersion, setRecoVersion] = useState(0);
   const today = todayISO();
 
   const load = useCallback(async () => {
     try {
-      const d = await api<{ routine: Routine | null; profile: Profile | null; logs: Array<{ log_date: string; period: string; step_key: string }> }>('/api/routine');
+      const [d, rp] = await Promise.all([
+        api<{ routine: Routine | null; profile: Profile | null; logs: Array<{ log_date: string; period: string; step_key: string }> }>('/api/routine'),
+        api<{ products: RoutineProduct[] }>('/api/routine/products').catch(() => ({ products: [] })),
+      ]);
       setRoutine(d.routine);
       setProfile(d.profile);
       setLogs(d.logs || []);
+      setProducts(rp.products || []);
     } catch (e) { setError(errMsg(e)); } finally { setLoading(false); }
   }, []);
 
@@ -45,7 +60,37 @@ export default function RoutinePage() {
     try {
       await api('/api/routine', { method: 'POST' });
       await load();
+      setRecoVersion((v) => v + 1);
     } catch (e) { setError(errMsg(e)); } finally { setGenerating(false); }
+  }
+
+  async function onRoutineAdded() {
+    setProdBusy('refresh');
+    try {
+      const rp = await api<{ products: RoutineProduct[] }>('/api/routine/products');
+      setProducts(rp.products || []);
+    } catch { /* le panneau affiche déjà l'état local */ }
+    finally { setProdBusy(''); }
+  }
+
+  async function changePeriod(productId: string, period: 'am' | 'pm' | 'both') {
+    if (prodMsg) return;
+    setProdBusy(productId);
+    try {
+      await api('/api/routine/products', { method: 'PATCH', body: JSON.stringify({ productId, period }) });
+      setProducts((prev) => prev.map((p) => (p.productId === productId ? { ...p, period } : p)));
+      setRecoVersion((v) => v + 1);
+    } catch (e) { setError(errMsg(e)); } finally { setProdBusy(''); }
+  }
+
+  async function removeRoutineProduct(productId: string) {
+    if (prodMsg) return;
+    setProdBusy(productId);
+    try {
+      await api(`/api/routine/products?productId=${encodeURIComponent(productId)}`, { method: 'DELETE' });
+      setProducts((prev) => prev.filter((p) => p.productId !== productId));
+      setRecoVersion((v) => v + 1);
+    } catch (e) { setError(errMsg(e)); } finally { setProdBusy(''); }
   }
 
   async function toggle(period: 'am' | 'pm', stepKey: string) {
@@ -90,6 +135,25 @@ export default function RoutinePage() {
           action={<button className="btn btn-primary btn-lg" onClick={generate} disabled={generating}>{generating ? <Spinner label="Analyse du catalogue…" /> : <><Sparkles size={17} /> Générer ma routine</>}</button>}>
           Le moteur compare les produits du catalogue à votre profil sur trois axes (sécurité, efficacité, adéquation), puis sélectionne les étapes du matin et du soir avec leurs précautions.
         </EmptyState>
+        {products.length > 0 && (
+          <section className="card" style={{ marginTop: 18 }}>
+            <h2 style={{ fontSize: 23, margin: '0 0 10px' }}>Produits que vous avez ajoutés</h2>
+            <div className="stack" style={{ gap: 10 }}>
+              {products.map((rp) => (
+                <div key={rp.id} className="row-between" style={{ gap: 10 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ fontSize: 15 }}>{rp.product.brand ? `${rp.product.brand} — ` : ''}{rp.product.name}</strong>
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{PERIOD_LABEL[rp.period] || rp.period}</div>
+                  </div>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => removeRoutineProduct(rp.productId)} disabled={prodMsg === rp.productId}><Trash2 size={14} /> Retirer</button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        <div style={{ marginTop: 18 }}>
+          <RecommendationsPanel key={recoVersion} onAdded={onRoutineAdded} />
+        </div>
       </div>
     );
   }
@@ -169,6 +233,58 @@ export default function RoutinePage() {
             </div>
             <div className="stack" style={{ gap: 12 }}>{routine.pm_steps.map(renderStep)}</div>
           </section>
+
+          <section aria-label="Produits ajoutés à ma routine">
+            <div className="row-between" style={{ marginBottom: 12 }}>
+              <h2 style={{ fontSize: 27, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><FlaskConical size={22} color="var(--forest)" /> Produits ajoutés par moi</h2>
+              <span style={{ fontSize: 13, color: 'var(--muted)' }}>{products.length} produit{products.length > 1 ? 's' : ''}</span>
+            </div>
+            {products.length === 0 ? (
+              <div className="card" style={{ padding: 18, fontSize: 13.5, color: 'var(--muted)' }}>
+                Aucun produit ajouté manuellement. Parcourez le catalogue, ouvrez une fiche et choisissez « Ajouter à ma routine », ou acceptez une recommandation ci-dessous.
+              </div>
+            ) : (
+              <div className="stack" style={{ gap: 10 }}>
+                {products.map((rp) => (
+                  <article key={rp.id} className="card" style={{ padding: 16, minWidth: 0 }}>
+                    <div className="row" style={{ alignItems: 'flex-start', gap: 12, flexWrap: 'nowrap' }}>
+                      {rp.product.image_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={rp.product.image_url} alt={`Photo de ${rp.product.name}`} width={54} height={54} referrerPolicy="no-referrer" style={{ width: 54, height: 54, objectFit: 'contain', borderRadius: 12, background: '#fff', border: '1px solid var(--line)', flexShrink: 0 }} />
+                      ) : (
+                        <div style={{ width: 54, height: 54, borderRadius: 12, background: 'var(--mint)', display: 'grid', placeItems: 'center', flexShrink: 0 }}><FlaskConical size={20} color="var(--forest)" /></div>
+                      )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.07em', color: 'var(--muted)' }}>{rp.product.brand || 'Marque non renseignée'}</div>
+                        <h3 style={{ fontSize: 18, margin: '2px 0 8px', overflowWrap: 'anywhere' }}><Link href={`/catalog/${rp.productId}`} style={{ textDecoration: 'none' }}>{rp.product.name}</Link></h3>
+                        <div className="row" style={{ gap: 8 }}>
+                          <select className="select" aria-label={`Période pour ${rp.product.name}`} value={rp.period} disabled={prodMsg === rp.productId}
+                            onChange={(e) => changePeriod(rp.productId, e.target.value as 'am' | 'pm' | 'both')}
+                            style={{ width: 'auto', padding: '6px 10px', fontSize: 12.5, borderRadius: 999 }}>
+                            <option value="am">Matin</option>
+                            <option value="pm">Soir</option>
+                            <option value="both">Matin et soir</option>
+                          </select>
+                          <Link href={`/catalog/${rp.productId}`} className="btn btn-ghost btn-sm">Voir la fiche</Link>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => removeRoutineProduct(rp.productId)} disabled={prodMsg === rp.productId} aria-label={`Retirer ${rp.product.name} de ma routine`}>
+                            <Trash2 size={14} /> Retirer
+                          </button>
+                        </div>
+                        {rp.warnings.length > 0 && (
+                          <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: '#7a4b1a', display: 'grid', gap: 3 }}>
+                            {rp.warnings.slice(0, 3).map((w, i) => <li key={i}>{w}</li>)}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <RecommendationsPanel key={recoVersion} onAdded={onRoutineAdded} />
+
           <p style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.6 }}>{DISCLAIMER_ROUTINE}</p>
         </div>
 

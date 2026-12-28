@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  ScanBarcode, Camera, Type, Upload, Sparkles, AlertTriangle, CheckCircle2, Info, ShieldAlert, FlaskConical, FileText, History, Trash2, RefreshCw, BookOpen, Microscope,
+  ScanBarcode, Camera, Type, Upload, Sparkles, AlertTriangle, CheckCircle2, Info, ShieldAlert, FlaskConical, FileText, History, Trash2, RefreshCw, BookOpen, Microscope, ArrowRight,
 } from 'lucide-react';
 import { api, errMsg, formatDateFR, cx } from '@/lib/client';
 import { Alert, Disclaimer, EmptyState, LoadingBlock, PageHeader, ScoreBar, ScoreRing, Spinner } from '@/components/ui';
@@ -35,6 +35,7 @@ interface CosmeticAnalysis {
 
 interface ScanRow {
   id: string;
+  product_id?: string | null;
   barcode: string | null;
   input_type: 'barcode' | 'inci';
   source: string;
@@ -331,6 +332,11 @@ export default function CosmeticScanPage() {
                       {result.barcode && <span className="badge badge-muted">{result.barcode}</span>}
                     </div>
                     <p style={{ fontSize: 14, margin: 0, color: '#33423b' }}>{a.headline}</p>
+                    {result.product_id && (
+                      <div className="row" style={{ gap: 8, marginTop: 10 }}>
+                        <Link href={`/catalog/${result.product_id}`} className="btn btn-secondary btn-sm">Voir la fiche produit complète <ArrowRight size={14} /></Link>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="grid sm:grid-cols-3 gap-4">

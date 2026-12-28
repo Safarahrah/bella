@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { api, errMsg, formatDateFR, todayISO } from '@/lib/client';
 import { Alert, LoadingBlock, PageHeader, ScoreRing } from '@/components/ui';
+import { RecommendationsPanel } from '@/components/RecommendationsPanel';
+import { ScanPortrait } from '@/components/ScanPortrait';
 
 interface RoutineStep { key: string; title: string; productName: string; brand: string; period: 'am' | 'pm'; frequency?: string; }
 interface DashData {
@@ -245,8 +247,8 @@ export default function DashboardPage() {
               </>
             ) : (
               <>
-                <div style={{ width: 74, height: 74, borderRadius: 24, background: 'var(--mint)', display: 'grid', placeItems: 'center', margin: '12px auto' }}><Camera size={30} color="var(--forest)" /></div>
-                <p style={{ fontSize: 13.5, color: 'var(--muted)' }}>Réalisez une photo de face, bien éclairée, pour obtenir vos premiers indices explicables.</p>
+                <ScanPortrait variant="inline" />
+                <p style={{ fontSize: 13.5, color: 'var(--muted)' }}>Réalisez une photo de face, bien éclairée, pour obtenir vos premiers indices explicables. L’illustration ci-dessus montre le principe du scan, pas vos mesures.</p>
                 <Link href="/scan/face" className="btn btn-primary btn-sm"><Camera size={15} /> Faire mon premier scan</Link>
               </>
             )}
@@ -301,6 +303,10 @@ export default function DashboardPage() {
             </div>
           </section>
         </div>
+      </div>
+
+      <div style={{ marginTop: 20 }}>
+        <RecommendationsPanel compact title="Recommandations pour vous" />
       </div>
     </div>
   );

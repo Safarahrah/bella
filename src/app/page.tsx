@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import {
-  Sparkles, Camera, ScanBarcode, Apple, MessageCircle, LineChart, ShieldCheck, LockKeyhole,
-  ArrowRight, Check, Leaf, Droplets, Sun, HeartPulse, FileSearch, UserRound,
+  Sparkles, Camera, ScanBarcode, Apple, MessageCircle, ShieldCheck, LockKeyhole,
+  ArrowRight, Check, Leaf, Droplets, Sun, HeartPulse, FileSearch, UserRound, Database, ShieldAlert,
 } from 'lucide-react';
 import { PublicHeader, PublicFooter } from '@/components/PublicChrome';
+import { ScanPortrait } from '@/components/ScanPortrait';
 import { PLANS, formatPrice, DISCLAIMER_MEDICAL } from '@/lib/constants';
 import { LogoMark } from '@/components/Logo';
 
@@ -11,123 +12,84 @@ const features = [
   {
     icon: UserRound,
     title: 'Un profil qui vous ressemble',
-    text: 'Type de peau, sensibilité, objectifs, habitudes, allergies, grossesse : votre profil sert de boussole à chaque recommandation.',
+    text: 'Type de peau, sensibilité, objectifs, habitudes, allergies déclarées, ingrédients à éviter, grossesse : votre profil sert de boussole à chaque analyse et à chaque recommandation.',
     tone: 'var(--mint)',
   },
   {
     icon: Sparkles,
-    title: 'Une routine réaliste, pas un catalogue',
-    text: 'Notre moteur de règles compose le matin et le soir à partir d’un catalogue réel, avec fréquences, gestes et précautions.',
+    title: 'Des recommandations vérifiées, pas un catalogue',
+    text: 'Notre moteur de règles analyse votre routine, les INCI réelles et votre profil. Un produit contenant un allergène déclaré est toujours écarté ; une étape déjà couverte n’est jamais reproposée.',
     tone: 'var(--gold-soft)',
   },
   {
     icon: Camera,
     title: 'Un scan visage explicable',
-    text: 'Des mesures de couleur et de texture par zone, calculées localement avec des points de repère du visage. Rien n’est inventé.',
+    text: 'Des mesures de couleur et de texture par zone, calculées localement avec des points de repère du visage. Chaque indice est détaillé, avec ses limites.',
     tone: 'var(--clay-soft)',
+  },
+  {
+    icon: Database,
+    title: 'Catalogue Open Beauty Facts enrichi',
+    text: 'Recherchez par nom, marque, code-barres ou catégorie, ouvrez une fiche détaillée (INCI, provenance, date de synchronisation, informations manquantes) et signalez ce qui doit être corrigé.',
+    tone: 'var(--mint)',
   },
   {
     icon: ScanBarcode,
     title: 'Cosmétiques : lisez avant d’appliquer',
-    text: 'Code-barres ou liste INCI : nous croisons la formule avec votre profil et affichons sécurité, efficacité et adéquation.',
-    tone: 'var(--mint)',
+    text: 'Code-barres ou liste INCI : nous croisons la formule avec votre profil, gérons les fiches incomplètes sans rien inventer, et affichons sécurité, efficacité et adéquation.',
+    tone: 'var(--gold-soft)',
   },
   {
     icon: Apple,
     title: 'Aliments : des repères, pas des interdits',
     text: 'Nutri-Score, NOVA, additifs, sucres et allergènes issus d’Open Food Facts, replacés dans le contexte de votre peau.',
-    tone: 'var(--gold-soft)',
+    tone: 'var(--clay-soft)',
   },
   {
     icon: MessageCircle,
-    title: 'Un assistant IA qui vous connaît',
-    text: 'Un vrai modèle de langage, nourri de votre profil et de l’historique de la conversation. Sans diagnostic médical.',
-    tone: 'var(--clay-soft)',
+    title: 'Un assistant IA qui s’appuie sur vos produits réels',
+    text: 'Il reçoit votre profil, votre routine, vos INCI et les recommandations vérifiées. Il distingue ce qui est vérifié de ses propres suggestions et ne recommande jamais un allergène déclaré.',
+    tone: 'var(--mint)',
   },
 ];
 
 const steps = [
-  { n: '01', title: 'Décrivez votre peau', text: 'Un questionnaire clair sur votre quotidien, vos objectifs et vos contraintes. Deux minutes suffisent.' },
-  { n: '02', title: 'Recevez votre routine', text: 'Des étapes matin et soir argumentées, des alertes de compatibilité et un catalogue trié selon votre profil.' },
-  { n: '03', title: 'Scannez, testez, apprenez', text: 'Visage, cosmétiques, aliments : chaque analyse est accompagnée de sa méthode et de ses limites.' },
-  { n: '04', title: 'Suivez vos tendances', text: 'Journal, habitudes et scans dans le temps pour voir ce qui fonctionne vraiment pour vous.' },
+  { n: '01', title: 'Décrivez votre peau', text: 'Un questionnaire clair sur votre quotidien, vos objectifs, vos allergies et vos contraintes (grossesse, ingrédients à éviter). Deux minutes suffisent.' },
+  { n: '02', title: 'Recevez votre routine', text: 'Des étapes matin et soir argumentées, des alertes de compatibilité et des recommandations vérifiées, expliquées et sans doublon.' },
+  { n: '03', title: 'Explorez un catalogue réel', text: 'Open Beauty Facts enrichi progressivement : fiches détaillées, INCI complètes, source et date de synchronisation, signalement des erreurs.' },
+  { n: '04', title: 'Scannez, testez, apprenez', text: 'Visage, cosmétiques, aliments : chaque analyse est accompagnée de sa méthode, de ses limites et de vos données réelles.' },
 ];
 
 const faqs = [
   {
     q: 'BELLA est-elle une application médicale ?',
-    a: 'Non. BELLA est un outil de bien-être et de cosmétique. Nos indices ne posent aucun diagnostic et ne remplacent pas un médecin ou un dermatologue. En cas de lésion inhabituelle, de douleur ou de doute, consultez un professionnel de santé.',
+    a: 'Non. BELLA est un outil de bien-être et de cosmétique. Nos indices et recommandations sont indicatifs : ils ne posent aucun diagnostic, ne garantissent ni l’absence de réaction ni la tolérance individuelle, et aucun produit n’est médicalement nécessaire. En cas de lésion inhabituelle, de douleur ou de doute, consultez un professionnel de santé.',
   },
   {
     q: 'Comment le scan visage calcule-t-il ses indices ?',
-    a: 'Le navigateur détecte d’abord 478 points de repère du visage avec MediaPipe Face Landmarker, puis mesure la couleur (espace Lab), la luminosité, la texture et les reflets dans des zones précises (front, joues, nez, contour des yeux). Les indices sont des indicateurs esthétiques subjectifs à la photo, pas des mesures cliniques.',
+    a: 'Le navigateur détecte d’abord 478 points de repère du visage avec MediaPipe Face Landmarker, puis mesure la couleur (espace Lab), la luminosité, la texture et les reflets dans des zones précises (front, joues, nez, contour des yeux). Les indices sont des indicateurs esthétiques subjectifs à la photo, pas des mesures cliniques. Les photos de la page d’accueil sont des illustrations du principe de scan, aucun indice n’est calculé dessus.',
   },
   {
     q: 'D’où viennent les données cosmétiques et alimentaires ?',
-    a: 'Les fiches produits sont récupérées depuis Open Beauty Facts et Open Food Facts, deux bases ouvertes et collaboratives. Notre base interne d’ingrédients s’appuie sur des sources réglementaires et scientifiques générales citées. Les données peuvent être incomplètes : nous affichons le taux de reconnaissance.',
+    a: 'Les fiches cosmétiques proviennent d’Open Beauty Facts (base collaborative sous licence ODbL 1.0, réutilisée via son API officielle avec mise en cache et import contrôlé) et de vos saisies manuelles. Les fiches alimentaires viennent d’Open Food Facts. Ces bases peuvent être incomplètes ou erronées : chaque fiche affiche sa source, sa date de synchronisation, sa complétude et permet de signaler une erreur.',
+  },
+  {
+    q: 'Comment les recommandations sont-elles calculées ?',
+    a: 'Par règles déterministes (moteur reco-rules-v1) : votre profil, votre routine active, les produits que vous avez ajoutés et les listes INCI du catalogue local. Tout produit contenant un allergène déclaré ou un ingrédient à éviter est exclu, de même que les produits déconseillés pendant la grossesse ou l’allaitement. Chaque proposition est expliquée et les suggestions de l’assistant IA sont toujours distinguées des recommandations vérifiées.',
+  },
+  {
+    q: 'L’assistant IA invente-t-il des compositions ou des produits ?',
+    a: 'Il reçoit uniquement les données réelles de votre espace BELLA (profil, routine, INCI, recommandations vérifiées, derniers scans) et des consignes strictes : ne rien inventer, signaler les informations manquantes et ne jamais recommander un allergène déclaré. Ses propres pistes sont étiquetées « Suggestion IA — à vérifier ».',
   },
   {
     q: 'Mes photos et mes données sont-elles protégées ?',
-    a: 'Les photos sont réencodées pour retirer leurs métadonnées, chiffrées au repos (AES-256-GCM) et accessibles uniquement par vous. Vous pouvez exporter toutes vos données ou supprimer définitivement votre compte à tout moment.',
-  },
-  {
-    q: 'L’assistant IA voit-il mes photos ?',
-    a: 'Non. L’assistant reçoit un résumé textuel de votre profil et l’historique de la conversation. Il ne reçoit aucune image. Vous devez donner votre consentement explicite dans votre profil avant de l’utiliser.',
+    a: 'Les photos sont réencodées pour retirer leurs métadonnées, chiffrées au repos (AES-256-GCM) et accessibles uniquement par vous. Vous pouvez exporter toutes vos données (y compris vos produits ajoutés et signalements) ou supprimer définitivement votre compte à tout moment.',
   },
   {
     q: 'Puis-je utiliser BELLA gratuitement ?',
-    a: 'Oui. Le plan Découverte comprend le profil, la routine, un scan visage par mois, des scans produits quotidiens et l’assistant IA avec un quota journalier. Les plans payants augmentent les quotas et débloquent la comparaison et les graphiques avancés.',
+    a: 'Oui. Le plan Découverte comprend le profil, la routine, les recommandations, un scan visage par mois, des scans produits quotidiens et l’assistant IA avec un quota journalier. Les plans payants augmentent les quotas et débloquent la comparaison et les graphiques avancés.',
   },
 ];
-
-function FaceGraphic() {
-  return (
-    <div style={{ position: 'relative', width: '100%', maxWidth: 460, marginInline: 'auto' }}>
-      <div style={{ background: 'linear-gradient(160deg, #1f5c4a 0%, #173f34 70%)', borderRadius: 34, padding: 26, boxShadow: '0 34px 80px -30px rgba(23,63,52,.65)', position: 'relative', overflow: 'hidden' }}>
-        <div style={{ position: 'absolute', width: 260, height: 260, borderRadius: '50%', background: 'rgba(232,195,123,.25)', top: -90, right: -80 }} />
-        <div className="row-between" style={{ position: 'relative', marginBottom: 18 }}>
-          <span style={{ color: 'rgba(255,255,255,.72)', fontSize: 12, fontWeight: 700, letterSpacing: '.1em', textTransform: 'uppercase' }}>Aperçu indicatif — Lumière du jour</span>
-          <span className="badge" style={{ background: 'rgba(255,255,255,.14)', color: '#fff' }}>Scan local</span>
-        </div>
-        <div style={{ position: 'relative', height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <svg viewBox="0 0 260 300" width="240" height="278" aria-hidden="true" style={{ filter: 'drop-shadow(0 12px 24px rgba(0,0,0,.18))' }}>
-            <defs>
-              <linearGradient id="faceFill" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#f7d9c4" />
-                <stop offset="1" stopColor="#e7b397" />
-              </linearGradient>
-            </defs>
-            <ellipse cx="130" cy="148" rx="86" ry="112" fill="url(#faceFill)" />
-            <path d="M42 132c0-68 32-112 88-112s88 44 88 112c-18-34-32-48-88-48s-70 14-88 48Z" fill="#2c221d" />
-            <ellipse cx="94" cy="142" rx="11" ry="6" fill="#2b211c" />
-            <ellipse cx="166" cy="142" rx="11" ry="6" fill="#2b211c" />
-            <path d="M110 196c12 9 28 9 40 0" stroke="#a85e50" strokeWidth="4" fill="none" strokeLinecap="round" />
-            <ellipse cx="82" cy="178" rx="16" ry="10" fill="#e98877" opacity=".32" />
-            <ellipse cx="178" cy="178" rx="16" ry="10" fill="#e98877" opacity=".32" />
-          </svg>
-          <div style={{ position: 'absolute', inset: '14px 40px', border: '1.5px dashed rgba(232,195,123,.75)', borderRadius: 26 }} />
-          {[
-            { top: '17%', left: '10%', name: 'Éclat', value: 78 },
-            { top: '34%', right: '4%', name: 'Uniformité', value: 71 },
-            { bottom: '22%', left: '2%', name: 'Confort', value: 82 },
-            { bottom: '7%', right: '8%', name: 'Texture', value: 64 },
-          ].map((m) => (
-            <div key={m.name} style={{ position: 'absolute', top: m.top, left: m.left, right: m.right, bottom: m.bottom, background: 'rgba(255,253,249,.95)', color: 'var(--ink)', borderRadius: 14, padding: '8px 12px', boxShadow: '0 8px 22px -12px rgba(0,0,0,.35)', minWidth: 104 }}>
-              <div style={{ fontSize: 10.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--muted)' }}>{m.name}</div>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: 4 }}>
-                <span className="font-display" style={{ fontSize: 24, fontWeight: 600 }}>{m.value}</span>
-                <span style={{ fontSize: 10, color: 'var(--muted)' }}>/100</span>
-              </div>
-            </div>
-          ))}
-        </div>
-        <div style={{ position: 'relative', marginTop: 12, color: 'rgba(255,255,255,.75)', fontSize: 12.5, lineHeight: 1.5 }}>
-          Exemple d’affichage. Les valeurs réelles dépendent de votre photo, de la lumière et de votre appareil.
-        </div>
-      </div>
-    </div>
-  );
-}
 
 export default function LandingPage() {
   const featured = PLANS.find((p) => p.featured) || PLANS[1];
@@ -148,7 +110,7 @@ export default function LandingPage() {
                 <em style={{ color: 'var(--forest)', fontWeight: 500 }}>Apprenons à la lire.</em>
               </h1>
               <p style={{ fontSize: 'clamp(16px, 1.7vw, 19px)', color: '#40514a', maxWidth: 580, marginBottom: 28 }}>
-                BELLA réunit un profil de peau sérieux, une routine personnalisée, des scans explicables et un assistant IA prudent — pour arrêter de deviner ce que votre peau attend.
+                BELLA réunit un profil de peau sérieux, une routine personnalisée, un catalogue Open Beauty Facts enrichi et des recommandations vérifiées — pour arrêter de deviner ce que votre peau attend.
               </p>
               <div className="row" style={{ gap: 12, marginBottom: 26 }}>
                 <Link href="/register" className="btn btn-primary btn-lg">
@@ -162,7 +124,7 @@ export default function LandingPage() {
                 <span className="tick"><Check size={15} color="var(--forest)" /> Aucune promesse de miracle</span>
               </div>
             </div>
-            <FaceGraphic />
+            <ScanPortrait />
           </div>
         </section>
       </div>
@@ -223,6 +185,37 @@ export default function LandingPage() {
               <p style={{ color: 'var(--muted)', fontSize: 14.5, margin: 0 }}>{f.text}</p>
             </article>
           ))}
+        </div>
+      </section>
+
+      <section id="catalogue" className="shell" style={{ padding: '8px 0 80px' }}>
+        <div className="card" style={{ padding: 'clamp(24px, 4vw, 44px)', background: 'linear-gradient(150deg, #fffdf9 0%, #eef5f1 100%)', borderColor: '#d8e6dd' }}>
+          <div className="grid lg:grid-cols-[1.15fr_.85fr] gap-10 items-center">
+            <div>
+              <div className="eyebrow" style={{ marginBottom: 10 }}>Catalogue enrichi · Open Beauty Facts</div>
+              <h2 style={{ fontSize: 'clamp(30px, 4.2vw, 46px)', margin: '0 0 14px' }}>Une fiche produit doit pouvoir être vérifiée, pas seulement notée.</h2>
+              <p style={{ color: 'var(--muted)', fontSize: 15.5, marginBottom: 18 }}>
+                BELLA interroge l’API officielle d’Open Beauty Facts avec cache et import contrôlé : recherche par nom, marque, code-barres ou catégorie, puis fiche détaillée avec composition INCI, provenance, date de synchronisation et informations manquantes.
+              </p>
+              <div className="stack" style={{ gap: 10 }}>
+                {[
+                  { icon: Database, text: 'Import progressif priorisé peau, visage, corps et hygiène — jamais d’import aveugle de tout le catalogue.' },
+                  { icon: ShieldAlert, text: 'Vos saisies et fiches vérifiées manuellement ne sont jamais écrasées par une synchronisation.' },
+                  { icon: Sparkles, text: 'Chaque recommandation est expliquée : étape couverte ou manquante, actifs utiles, points de vigilance, produits écartés.' },
+                ].map((b) => (
+                  <div key={b.text} className="row" style={{ alignItems: 'flex-start', gap: 10, flexWrap: 'nowrap' }}>
+                    <span style={{ padding: 8, borderRadius: 12, background: 'var(--mint)', color: 'var(--forest)', flexShrink: 0 }}><b.icon size={16} /></span>
+                    <span style={{ fontSize: 14.5, color: '#33423b' }}>{b.text}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="row" style={{ marginTop: 22, gap: 10 }}>
+                <Link href="/register" className="btn btn-primary">Explorer le catalogue <ArrowRight size={16} /></Link>
+                <Link href="/legal/sources" className="btn btn-secondary">Sources & licence ODbL</Link>
+              </div>
+            </div>
+            <ScanPortrait variant="inline" />
+          </div>
         </div>
       </section>
 

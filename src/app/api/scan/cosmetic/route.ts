@@ -6,7 +6,7 @@ import { cosmeticScanSchema } from '@/lib/validation';
 import { checkQuota, recordUsage } from '@/lib/usage';
 import { getProfileOrDefault, toCosmeticProfile } from '@/lib/profile';
 import { analyzeCosmetic, type CosmeticAnalysis } from '@/lib/engine/cosmetic';
-import { analyzeProduct, lookupCosmeticBarcode, saveProduct, type ProductCategory } from '@/lib/products';
+import { analyzeProduct, lookupCosmeticBarcodeOutcome, saveProduct, type ProductCategory } from '@/lib/products';
 import { audit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
@@ -48,9 +48,19 @@ export async function POST(req: NextRequest) {
 
     if (body.barcode) {
       inputType = 'barcode';
-      const found = await lookupCosmeticBarcode(body.barcode);
-      if (!found || !found.product.inci_text) {
-        throw new HttpError(404, found?.notice || 'Produit introuvable dans Open Beauty Facts. Vous pouvez saisir la liste INCI manuellement.');
+      const found = await lookupCosmeticBarcodeOutcome(body.barcode);
+      if (found.status === 'not_found') {
+        throw new HttpError(404, found.message);
+      }
+      if (found.status === 'error') {
+        // Panne ou limite de débit d'Open Beauty Facts sans fiche locale de repli : erreur explicite, quota non consommé.
+        throw new HttpError(503, found.message);
+      }
+      if (found.status === 'incomplete') {
+        throw new HttpError(404, found.notice);
+      }
+      if (!found.product.inci_text) {
+        throw new HttpError(404, found.notice || 'Produit introuvable dans Open Beauty Facts. Vous pouvez saisir la liste INCI manuellement.');
       }
       const p = found.product;
       productId = p.id !== 'pending' ? p.id : null;

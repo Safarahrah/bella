@@ -45,3 +45,9 @@ Méthode et limites :
 ## 5. Renommage en BELLA
 
 Le projet a été renommé intégralement en **BELLA** : identité visuelle et textuelle, métadonnées, interface, e-mails et notifications, documentation, comptes de démonstration et base locale dédiée. Les règles métier, algorithmes, quotas, API, authentification, scans et parcours utilisateurs sont restés inchangés (voir `BELLA_JOURNAL.md`).
+
+## 6. Évolution du 27 décembre 2026 — catalogue ouvert, recommandations et visuels
+
+- **Open Beauty Facts** : base ouverte sous licence **ODbL 1.0**. BELLA conserve et affiche l'attribution « Open Beauty Facts », l'URL source, l'identifiant source et la date de synchronisation ; la licence est rappelée dans `/legal/sources`, le catalogue et la fiche produit. Toute redistribution d'une base dérivée doit respecter le partage à l'identique. Aucun import massif : seules des fiches ciblées (scan d'un code-barres absent ou action explicite « Importer la fiche ») rejoignent la base locale.
+- **Visuels** : les deux portraits (`public/images/bella-portrait-1.jpg`, `bella-portrait-2.jpg`) ont été fournis par la fondatrice pour illustrer le site ; ils ne proviennent ni d'une banque d'images ni d'un site tiers. Ils sont servis localement, sans EXIF, et présentés comme illustrations du principe de scan 3D (aucune mesure n'est calculée dessus). Les anciennes illustrations SVG et métriques factices de la page d'accueil ont été retirées.
+- **Recommandations et IA** : les propositions du moteur `reco-rules-v1` sont déterministes et badgées « Recommandation vérifiée » ; les réponses de l'assistant sont distinguées des données vérifiées et ne doivent pas inventer de composition, de propriété ou de résultat clinique. Aucun contenu propriétaire n'a été repris.

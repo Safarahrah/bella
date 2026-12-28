@@ -10,7 +10,7 @@ import { api, errMsg, formatDateFR, formatDateTimeFR } from '@/lib/client';
 import { Alert, Disclaimer, LoadingBlock, PageHeader, Spinner } from '@/components/ui';
 
 interface MeData {
-  user: { id: string; email: string; name: string; role: string; plan: string; planLabel: string; created_at: string } | null;
+  user: { id: string; email: string; name: string; role: string; plan: string; planLabel: string; created_at: string; hasPassword?: boolean; oauthProviders?: string[] } | null;
   profile: { consentAIAt: string | null; consentFaceAt: string | null; skinType?: string; updatedAt?: string } | null;
   subscription: { status: string; current_period_end: string | null; cancel_at_period_end: boolean } | null;
 }
@@ -79,7 +79,8 @@ export default function SettingsPage() {
     if (confirmText !== 'SUPPRIMER') { setDeleteError('Recopiez exactement SUPPRIMER pour confirmer.'); return; }
     setDeleting(true);
     try {
-      await api('/api/account', { method: 'DELETE', body: JSON.stringify({ password, confirm: 'SUPPRIMER' }) });
+      const body = me?.user?.hasPassword === false ? { confirm: 'SUPPRIMER' } : { password, confirm: 'SUPPRIMER' };
+      await api('/api/account', { method: 'DELETE', body: JSON.stringify(body) });
       router.push('/?compte=supprime');
       router.refresh();
     } catch (err) {
@@ -93,6 +94,10 @@ export default function SettingsPage() {
 
   const user = me.user;
   const p = me.profile;
+  const googleOnly = user.hasPassword === false;
+  const loginMethod = user.oauthProviders?.includes('google')
+    ? (googleOnly ? 'Google' : 'Google + mot de passe')
+    : 'E-mail et mot de passe';
 
   return (
     <div>
@@ -112,6 +117,7 @@ export default function SettingsPage() {
               {[
                 { k: 'Nom', v: user.name },
                 { k: 'Adresse e-mail', v: user.email },
+                { k: 'Méthode de connexion', v: loginMethod },
                 { k: 'Rôle', v: user.role === 'admin' ? 'Administrateur' : 'Membre' },
                 { k: 'Plan', v: `${user.planLabel}${me.subscription ? ` · ${me.subscription.status === 'active' ? 'actif' : me.subscription.status}` : ''}` },
                 { k: 'Membre depuis', v: formatDateFR(user.created_at) },
@@ -202,17 +208,23 @@ export default function SettingsPage() {
                 <Alert kind="danger" title="Confirmation requise">
                   <span style={{ display: 'flex', gap: 7, alignItems: 'flex-start' }}><AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} /> Cette action est irréversible. Si vous souhaitez d’abord conserver une copie, faites l’export avant de continuer.</span>
                 </Alert>
-                <div>
-                  <label className="label" htmlFor="delete-password">Votre mot de passe</label>
-                  <input id="delete-password" className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••••" />
-                </div>
+                {googleOnly ? (
+                  <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: 0, background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 12, padding: '10px 12px' }}>
+                    Votre compte a été créé avec Google : il n’a pas de mot de passe BELLA. La confirmation renforcée ci-dessous suffit pour supprimer définitivement le compte et les données associées.
+                  </p>
+                ) : (
+                  <div>
+                    <label className="label" htmlFor="delete-password">Votre mot de passe</label>
+                    <input id="delete-password" className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••••" />
+                  </div>
+                )}
                 <div>
                   <label className="label" htmlFor="delete-confirm">Recopiez <strong>SUPPRIMER</strong> en majuscules</label>
                   <input id="delete-confirm" className="input" autoComplete="off" required value={confirmText} onChange={(e) => setConfirmText(e.target.value)} placeholder="SUPPRIMER" />
                 </div>
                 {deleteError && <Alert kind="danger">{deleteError}</Alert>}
                 <div className="row">
-                  <button type="submit" className="btn btn-danger" disabled={deleting || confirmText !== 'SUPPRIMER' || !password}>
+                  <button type="submit" className="btn btn-danger" disabled={deleting || confirmText !== 'SUPPRIMER' || (!googleOnly && !password)}>
                     {deleting ? <Spinner label="Suppression en cours…" /> : <><Trash2 size={16} /> Supprimer définitivement mon compte</>}
                   </button>
                   <button type="button" className="btn btn-secondary" onClick={() => { setDeleteOpen(false); setPassword(''); setConfirmText(''); setDeleteError(''); }} disabled={deleting}>Annuler</button>
@@ -228,6 +240,7 @@ export default function SettingsPage() {
             <h3 style={{ fontSize: 18, margin: '0 0 8px', display: 'flex', gap: 7, alignItems: 'center' }}><Lock size={17} /> Sécurité de l’instance</h3>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13.5, color: 'var(--muted)', display: 'grid', gap: 5 }}>
               <li>Mot de passe haché avec scrypt et sel aléatoire par compte.</li>
+              <li>Connexion Google OAuth 2.0 (PKCE, état signé, jeton d’identité vérifié) ; aucun jeton Google n’est stocké.</li>
               <li>Session par cookie HttpOnly, SameSite=Lax, jeton stocké haché.</li>
               <li>Photos réencodées sans EXIF puis chiffrées en AES-256-GCM.</li>
               <li>Contrôle d’accès propriétaire sur chaque ressource ; aucune photo lisible par un administrateur.</li>

@@ -142,7 +142,8 @@ export const adminUserPatchSchema = z.object({
 });
 
 export const deleteAccountSchema = z.object({
-  password: z.string().min(1).max(200),
+  // Requis pour les comptes avec mot de passe ; facultatif pour un compte créé uniquement via Google.
+  password: z.string().max(200).optional().default(''),
   confirm: z.literal('SUPPRIMER'),
 });
 
@@ -151,5 +152,28 @@ export const consentSchema = z.object({
   consentFace: z.boolean().optional(),
   version: z.string().default(CONSENT_VERSION),
 });
+
+// --- Catalogue enrichi Open Beauty Facts, routine manuelle, signalements ---
+
+const barcodeLookup = z.string().trim().regex(/^[0-9A-Za-z-]{4,32}$/, 'Code-barres invalide (4 à 32 caractères alphanumériques).');
+
+export const productLookupSchema = z
+  .object({
+    barcode: barcodeLookup.optional(),
+    code: barcodeLookup.optional(),
+  })
+  .refine((v) => !!(v.barcode || v.code), { message: 'Indiquez un code-barres.' });
+
+export const productFeedbackSchema = z.object({
+  issueType: z.enum(['missing_inci', 'incorrect_name', 'incorrect_brand', 'incorrect_inci', 'missing_photo', 'other']),
+  message: z.string().trim().max(1000, 'Message trop long (1000 caractères maximum).').default(''),
+});
+
+export const routineProductSchema = z.object({
+  productId: z.string().uuid('Identifiant de produit invalide.'),
+  period: z.enum(['am', 'pm', 'both']).default('both'),
+});
+
+export const uuidSchema = z.string().uuid();
 
 export { PLAN_LIMITS };

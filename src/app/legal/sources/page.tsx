@@ -8,9 +8,11 @@ export default function SourcesPage() {
     <LegalShell title="Sources & licences" subtitle="BELLA s’appuie sur des bases ouvertes, des modèles publiés et des sources réglementaires générales. Voici la transparence complète.">
       <h2>Données produits</h2>
       <ul>
-        <li><strong>Open Beauty Facts</strong> — base collaborative de cosmétiques, licence ODbL. Les fiches sont importées à la demande par code-barres ou via un catalogue de 19 produits sourcés. Les données peuvent être incomplètes ou erronées ; la source est affichée sur chaque analyse.</li>
+        <li><strong>Open Beauty Facts</strong> — base collaborative de cosmétiques, licence ODbL 1.0 (attribution obligatoire et partage à l’identique des bases dérivées). BELLA interroge son API officielle (<a href="https://world.openbeautyfacts.org/" target="_blank" rel="noopener noreferrer">world.openbeautyfacts.org</a>) avec mise en cache, import contrôlé et priorisation des soins peau, visage, corps et hygiène. Un catalogue initial de 19 produits sourcés est fourni, puis les fiches sont ajoutées à la demande (scan code-barres, recherche ou import explicite). Les données peuvent être incomplètes ou erronées : la source, la date de synchronisation, la complétude et les informations manquantes sont affichées, et chaque fiche permet un signalement.</li>
         <li><strong>Open Food Facts</strong> — base collaborative alimentaire, licence ODbL. Nutri-Score, groupe NOVA, additifs, nutriments et allergènes sont repris tels quels, sans extrapolation.</li>
       </ul>
+      <h2>Recommandations & assistant IA</h2>
+      <p>Les recommandations personnalisées sont calculées par des règles déterministes (profil, routine active, produits ajoutés, listes INCI). Elles sont indicatives, ne constituent pas un avis médical et ne garantissent aucune tolérance individuelle. L’assistant IA reçoit un contexte issu de la base locale (routine, INCI, recommandations vérifiées, derniers scans) et des consignes strictes anti-invention ; ses propres pistes sont étiquetées « Suggestion IA — à vérifier ».</p>
       <h2>Base d’ingrédients</h2>
       <p>La base interne a été rédigée pour BELLA. Chaque fiche cite ses sources générales :</p>
       <ul>
@@ -41,7 +43,7 @@ export default function SourcesPage() {
       <h2>Polices</h2>
       <p>Fraunces et Manrope sont distribuées sous licence SIL Open Font License 1.1 et auto-hébergées. Aucune police propriétaire n’est reprise d’un site tiers.</p>
       <h2>Marque et éléments visuels</h2>
-      <p>Le nom BELLA, le logotype, les illustrations CSS/SVG, les textes et la palette sont originaux. Aucun logo, texte, témoignage, photo, police ou élément graphique d’un site tiers n’est réutilisé.</p>
+      <p>Le nom BELLA, le logotype, les textes et la palette sont originaux. Les portraits affichés sur la page d’accueil et dans l’application sont des photos fournies pour BELLA, utilisées avec des effets de scannage illustratifs (grille, repères, faisceau lumineux) : aucun indice n’est calculé sur ces images. Aucun logo, texte, témoignage ou élément graphique d’un site tiers n’est réutilisé.</p>
     </LegalShell>
   );
 }

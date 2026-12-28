@@ -53,8 +53,20 @@ export async function cleanupTestData(): Promise<void> {
       // ignore
     }
   }
+  // Signalements liés aux utilisateurs/produits de test (user_id est mis à NULL par la FK : on supprime avant).
+  await dbQuery(`DELETE FROM product_feedback WHERE user_id IN (SELECT id FROM users WHERE email ILIKE $1)`, [`%@${TEST_EMAIL_DOMAIN}`]).catch(() => undefined);
+  await dbQuery(
+    `DELETE FROM product_feedback WHERE product_id IN (SELECT id FROM products WHERE name LIKE $1 OR barcode LIKE 'ITEST%') OR message LIKE 'ITEST%'`,
+    [`${TEST_PRODUCT_PREFIX}%`],
+  ).catch(() => undefined);
+  // Liaisons OAuth des comptes de test (la FK users ON DELETE CASCADE l'assure aussi, on explicite).
+  await dbQuery(`DELETE FROM oauth_accounts WHERE user_id IN (SELECT id FROM users WHERE email ILIKE $1)`, [`%@${TEST_EMAIL_DOMAIN}`]).catch(() => undefined);
   await dbQuery(`DELETE FROM users WHERE email ILIKE $1`, [`%@${TEST_EMAIL_DOMAIN}`]);
-  await dbQuery(`DELETE FROM products WHERE barcode IS NULL AND name LIKE $1`, [`${TEST_PRODUCT_PREFIX}%`]);
+  // Produits de test : saisies manuelles (préfixe ITEST) et fiches importées pour tests (code ITEST…).
+  await dbQuery(`DELETE FROM products WHERE name LIKE $1 OR barcode LIKE 'ITEST%' OR source_id LIKE 'ITEST%'`, [`${TEST_PRODUCT_PREFIX}%`]);
+  // Cache et journal OBF des codes de test uniquement (les fiches réelles restent en cache).
+  await dbQuery(`DELETE FROM obf_cache WHERE query LIKE 'ITEST%' OR query = '0000000000000'`).catch(() => undefined);
+  await dbQuery(`DELETE FROM obf_sync_runs WHERE query LIKE 'ITEST%' OR query = '0000000000000'`).catch(() => undefined);
   await dbQuery(`DELETE FROM email_outbox WHERE recipient ILIKE $1`, [`%@${TEST_EMAIL_DOMAIN}`]).catch(() => undefined);
 }
 

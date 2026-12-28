@@ -5,18 +5,26 @@ import { query, queryOne } from '@/lib/db';
 import { deleteUserUploads, verifyPassword } from '@/lib/crypto';
 import { deleteAccountSchema } from '@/lib/validation';
 import { audit } from '@/lib/audit';
+import { GOOGLE_OAUTH_PASSWORD_SENTINEL } from '@/lib/google-oauth';
 
 /** Export RGPD : toutes les données de l'utilisateur au format JSON. */
 export async function GET() {
   try {
     const user = await requireUser();
     const userId = user.id;
-    const [profile, history, routines, routineLogs, faceScans, cosmetics, foodScans, journal, reminders, notifications, conversations, messages, subscriptions, payments, usage, files] =
+    const [profile, history, routines, routineLogs, routineProducts, productFeedback, faceScans, cosmetics, foodScans, journal, reminders, notifications, conversations, messages, subscriptions, payments, usage, files, oauthAccounts] =
       await Promise.all([
         query('SELECT * FROM skin_profiles WHERE user_id = $1', [userId]),
         query('SELECT * FROM skin_profile_history WHERE user_id = $1 ORDER BY created_at DESC', [userId]),
         query('SELECT * FROM routines WHERE user_id = $1 ORDER BY created_at DESC', [userId]),
         query('SELECT * FROM routine_logs WHERE user_id = $1 ORDER BY log_date DESC', [userId]),
+        query(
+          `SELECT rp.id, rp.product_id, rp.period, rp.source, rp.created_at, p.name AS product_name, p.brand AS product_brand, p.barcode AS product_barcode
+             FROM routine_products rp JOIN products p ON p.id = rp.product_id
+            WHERE rp.user_id = $1 ORDER BY rp.created_at DESC`,
+          [userId],
+        ),
+        query('SELECT id, product_id, barcode, issue_type, message, status, created_at FROM product_feedback WHERE user_id = $1 ORDER BY created_at DESC', [userId]),
         query('SELECT * FROM face_scans WHERE user_id = $1 ORDER BY captured_at DESC', [userId]),
         query('SELECT * FROM cosmetics_scans WHERE user_id = $1 ORDER BY created_at DESC', [userId]),
         query('SELECT * FROM food_scans WHERE user_id = $1 ORDER BY created_at DESC', [userId]),
@@ -34,6 +42,7 @@ export async function GET() {
         query('SELECT amount_cents, currency, status, description, paid_at, created_at FROM payments WHERE user_id = $1 ORDER BY created_at DESC', [userId]),
         query('SELECT kind, created_at FROM usage_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 2000', [userId]),
         query('SELECT id, kind, mime, size_bytes, width, height, sha256, created_at FROM files WHERE user_id = $1 ORDER BY created_at DESC', [userId]),
+        query('SELECT provider, email, name, email_verified, created_at, updated_at FROM oauth_accounts WHERE user_id = $1 ORDER BY provider', [userId]),
       ]);
     await audit('account.export', { actorId: userId, entityType: 'user', entityId: userId });
     const payload = {
@@ -44,6 +53,8 @@ export async function GET() {
       profileHistory: history,
       routines,
       routineLogs,
+      routineProducts,
+      productFeedback,
       faceScans,
       cosmeticsScans: cosmetics,
       foodScans,
@@ -56,6 +67,7 @@ export async function GET() {
       payments,
       usageEvents: usage,
       files,
+      oauthAccounts,
     };
     return new Response(JSON.stringify(payload, null, 2), {
       headers: {
@@ -78,7 +90,13 @@ export async function DELETE(req: NextRequest) {
     enforceRateLimit(`delete:${user.id}`, 5, 60 * 60 * 1000);
     const body = deleteAccountSchema.parse(await readJson(req));
     const row = await queryOne<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = $1', [user.id]);
-    if (!row || !verifyPassword(body.password, row.password_hash)) throw new HttpError(401, 'Mot de passe incorrect.');
+    // Un compte créé uniquement via Google n'a pas de mot de passe utilisable : la confirmation
+    // renforcée (SUPPRIMER) et la session authentifiée suffisent. Un compte avec mot de passe
+    // (même relié à Google) doit toujours fournir son mot de passe.
+    const oauthOnly = !!row && row.password_hash === GOOGLE_OAUTH_PASSWORD_SENTINEL;
+    if (!oauthOnly && (!row || !body.password || !verifyPassword(body.password, row.password_hash))) {
+      throw new HttpError(401, 'Mot de passe incorrect.');
+    }
     if (user.role === 'admin') {
       const admins = await queryOne<{ n: string }>(`SELECT count(*)::text AS n FROM users WHERE role = 'admin' AND disabled_at IS NULL`);
       if (Number(admins?.n || 0) <= 1) throw new HttpError(400, 'Impossible de supprimer le dernier compte administrateur.');

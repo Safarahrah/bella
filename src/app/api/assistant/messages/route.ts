@@ -6,6 +6,7 @@ import { messageSchema } from '@/lib/validation';
 import { checkQuota, recordUsage } from '@/lib/usage';
 import { getProfile, toCosmeticProfile } from '@/lib/profile';
 import { AiUnavailableError, fallbackSafetyMessage, generateAiReply, safetyFlagFor, type AiMessage } from '@/lib/ai';
+import { loadAiProductContext } from '@/lib/ai-context';
 import { audit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
@@ -43,12 +44,24 @@ export async function POST(req: NextRequest) {
     const history: AiMessage[] = prev.reverse();
     const flag = safetyFlagFor(body.content);
 
+    // Contexte produits réel (routine, INCI, recommandations vérifiées, derniers scans).
+    // En cas d'échec de chargement, l'assistant répond sans contexte plutôt que de bloquer.
+    let aiContext = '';
+    let grounding = { products: 0, recommendations: 0, routineSteps: 0 };
+    try {
+      const ctx = await loadAiProductContext(user.id, profile);
+      aiContext = ctx.text;
+      grounding = ctx.stats;
+    } catch (e) {
+      console.warn('[assistant] contexte produits indisponible:', e instanceof Error ? e.message : 'erreur inconnue');
+    }
+
     let text: string;
     let provider = 'fallback';
     let model = 'fallback';
     let fallback = false;
     try {
-      const ai = await generateAiReply({ profile, history, userMessage: body.content });
+      const ai = await generateAiReply({ profile, history, userMessage: body.content, context: aiContext || undefined });
       text = ai.text;
       provider = ai.provider;
       model = ai.model;
@@ -82,6 +95,7 @@ export async function POST(req: NextRequest) {
       provider,
       model,
       fallback,
+      grounding,
       notice: fallback ? 'Réponse de sécurité affichée car le fournisseur IA est indisponible ; elle ne remplace pas un avis médical.' : undefined,
     }, { status: 201 });
   } catch (e) {

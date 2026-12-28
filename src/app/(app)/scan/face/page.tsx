@@ -8,6 +8,7 @@ import {
 import { api, errMsg, formatDateFR } from '@/lib/client';
 import { Alert, Disclaimer, EmptyState, LoadingBlock, PageHeader, ScoreRing, Spinner } from '@/components/ui';
 import { DISCLAIMER_SCAN } from '@/lib/constants';
+import { ScanPortrait } from '@/components/ScanPortrait';
 import {
   analyzeFaceImage, canvasToJpegDataUrl, loadImageFile, type FaceAnalysisResult,
 } from '@/lib/face/analyzer';
@@ -252,6 +253,13 @@ export default function FaceScanPage() {
             </div>
             {cameraError && <p className="field-error">{cameraError}</p>}
             <p className="hint" style={{ marginTop: 10 }}>Formats : JPEG, PNG ou WebP · 15 Mo maximum · 320 px minimum.</p>
+          </section>
+
+          <section className="card" style={{ textAlign: 'center' }}>
+            <ScanPortrait variant="inline" />
+            <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0' }}>
+              Illustration du principe de scan (grille et repères sur photos d’exemple). Les indices réels sont calculés uniquement sur la photo que vous importez, dans votre navigateur.
+            </p>
           </section>
 
           <section className="card" style={{ background: 'var(--gold-soft)', borderColor: '#efdcb2' }}>

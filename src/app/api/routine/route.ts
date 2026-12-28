@@ -5,6 +5,7 @@ import { query, queryOne } from '@/lib/db';
 import { getProfile, toCosmeticProfile } from '@/lib/profile';
 import { generateRoutine } from '@/lib/engine/routine';
 import { listProducts } from '@/lib/products';
+import { listRoutineProducts } from '@/lib/routine-products';
 import { audit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,8 @@ export async function GET() {
       `SELECT log_date, period, step_key, completed_at FROM routine_logs WHERE user_id = $1 AND log_date >= CURRENT_DATE - 13 ORDER BY log_date DESC`,
       [user.id],
     );
-    return json({ routine, profile, logs, hasProfile: !!profile });
+    const products = await listRoutineProducts(user.id);
+    return json({ routine, profile, logs, hasProfile: !!profile, products });
   } catch (e) {
     return errorResponse(e);
   }

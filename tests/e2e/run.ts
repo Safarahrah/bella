@@ -145,6 +145,15 @@ async function scenarioPublic(ctx: Ctx): Promise<void> {
   }
   assert((await page.locator('a[href="/register"]').count()) > 0, 'Lien d’inscription absent');
   assert((await page.locator('a[href="/login"]').count()) > 0, 'Lien de connexion absent');
+  // Visuels réels du scan 3D : les deux portraits fournis sont servis localement et chargés
+  const portrait1 = page.locator('img[src="/images/bella-portrait-1.jpg"]').first();
+  await portrait1.waitFor({ state: 'visible', timeout: 15_000 });
+  await page.waitForFunction(() => {
+    const img = document.querySelector('img[src="/images/bella-portrait-1.jpg"]') as HTMLImageElement | null;
+    return !!img && img.complete && img.naturalWidth > 0;
+  }, undefined, { timeout: 15_000 });
+  assert((await page.locator('img[src="/images/bella-portrait-2.jpg"]').count()) > 0, 'Second portrait scan 3D absent de la landing');
+  assert((await page.locator('#catalogue').count()) === 1, 'Section #catalogue absente de la landing');
   await shot(ctx, page, '01-landing-desktop');
 
   // Pages légales publiques
@@ -405,8 +414,11 @@ async function scenarioAssistant(ctx: Ctx): Promise<void> {
   if (fallback) {
     ctx.notes.push('ATTENTION : le fournisseur IA réel était indisponible pendant le test ; l’interface a affiché le repli de sécurité explicitement signalé (non compté comme réponse IA).');
   } else {
-    assert(/Ollama \(local\)/.test(body), 'Le fournisseur Ollama (local) doit être affiché dans l’historique');
-    ctx.notes.push(`Assistant : réponse réelle du modèle local Ollama (${answerText.length} caractères), conversation et message persistés après rechargement.`);
+    // AI_PROVIDER=auto : Ollama local est essayé en premier, puis Gemini/OpenAI s'ils sont configurés.
+    // On vérifie qu'un vrai fournisseur est affiché (le fournisseur effectivement utilisé est tracé).
+    const provider = body.match(/Ollama \(local\)|Gemini|OpenAI/);
+    assert(provider, 'Le fournisseur IA réellement utilisé doit être affiché dans l’historique');
+    ctx.notes.push(`Assistant : réponse réelle du fournisseur ${provider![0]} (${answerText.length} caractères), conversation et message persistés après rechargement.`);
   }
   await context.close();
 }
@@ -612,6 +624,101 @@ async function scenarioMobile(ctx: Ctx): Promise<void> {
   await context.close();
 }
 
+async function scenarioCatalogRoutine(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  const u = await createApiUser('catalog', {
+    skinType: 'combination',
+    sensitivity: 'moderate',
+    concerns: ['acne', 'dullness'],
+    goals: ['clarify', 'brighten'],
+    knownAllergies: 'Parfum',
+    avoidIngredients: '',
+  });
+  await useSession(context, u.client.cookie);
+  // La page /routine affiche la section « Produits ajoutés par moi » et le panneau de recommandations
+  // dans le cadre d'une routine générée : on la génère via l'API (profil complet requis).
+  const gen = await u.client.post('/api/routine', {});
+  assert(gen.status === 201, `Génération de la routine impossible (${gen.status}) : ${gen.text.slice(0, 200)}`);
+
+  // --- Catalogue local : recherche par nom puis par code-barres (aucun appel réseau OBF nécessaire)
+  await page.goto(`${ctx.base}/catalog`, { waitUntil: 'domcontentloaded' });
+  await page.locator('h1', { hasText: /Catalogue de produits/i }).first().waitFor({ state: 'visible', timeout: 20_000 });
+  await waitText(page, /produits dans le catalogue local/i, 20_000);
+  await page.locator('a[href^="/catalog/"]').first().waitFor({ state: 'visible', timeout: 20_000 });
+  await shot(ctx, page, '33-catalog-local');
+
+  const search = page.getByLabel('Rechercher dans le catalogue');
+  await search.fill('Paula');
+  await waitText(page, '1 produit dans le catalogue local', 20_000);
+  const card = page.locator('a[href^="/catalog/"]', { hasText: /Paula/i }).first();
+  await card.waitFor({ state: 'visible', timeout: 15_000 });
+  await shot(ctx, page, '34-catalog-search');
+
+  await search.fill('0787734079020');
+  await page.waitForTimeout(700);
+  await waitText(page, '1 produit dans le catalogue local', 20_000);
+  const codeCard = page.locator('a[href^="/catalog/"]', { hasText: /Paula/i }).first();
+  await codeCard.waitFor({ state: 'visible', timeout: 15_000 });
+  await codeCard.click();
+  await page.waitForURL(/\/catalog\/[0-9a-f-]{36}$/i, { timeout: 20_000 });
+  const productId = page.url().split('/').pop() as string;
+
+  // --- Fiche produit détaillée : analyse, INCI, provenance, formulaire de signalement
+  await page.locator('h1', { hasText: /Paula/i }).first().waitFor({ state: 'visible', timeout: 20_000 });
+  await waitText(page, 'Compatibilité indicative');
+  await waitText(page, 'Liste INCI complète');
+  await waitText(page, 'Provenance & fraîcheur');
+  const detailBody = await page.locator('body').innerText();
+  assert(/Source :\s*Open Beauty Facts/i.test(detailBody), 'Provenance Open Beauty Facts absente de la fiche');
+  assert(/Score d’adéquation/.test(detailBody), 'Score d’adéquation absent de la fiche');
+  assert(/moteur cosmetic-rules-v1/i.test(detailBody), 'Version du moteur cosmétique absente de la fiche');
+  assert(/ODbL/.test(detailBody), 'Mention de licence ODbL absente de la fiche');
+  await shot(ctx, page, '35-product-detail');
+
+  await page.selectOption('#feedback-type', 'missing_photo');
+  await page.fill('#feedback-message', 'ITEST signalement E2E : photo manquante');
+  await page.getByRole('button', { name: /Envoyer le signalement/ }).click();
+  await waitText(page, 'Vos signalements sur cette fiche', 15_000);
+  await waitText(page, 'ITEST signalement E2E : photo manquante', 10_000);
+  await shot(ctx, page, '36-product-feedback');
+
+  // --- Ajout à la routine depuis la fiche
+  await page.getByRole('button', { name: /^Ajouter à ma routine$/ }).click();
+  await waitText(page, /Dans votre routine/i, 15_000);
+  await shot(ctx, page, '37-product-in-routine');
+
+  // --- Page routine : le produit ajouté est visible + panneau de recommandations cohérent avec l'API
+  const reco = await u.client.get('/api/recommendations');
+  assert(reco.status === 200, `Recommandations API : statut ${reco.status}`);
+  assert(
+    (reco.data.alreadyInRoutineIds || []).includes(productId),
+    'Le produit ajouté doit être pris en compte dans les recommandations (alreadyInRoutineIds)',
+  );
+  await page.goto(`${ctx.base}/routine`, { waitUntil: 'domcontentloaded' });
+  await waitText(page, 'Ma routine personnalisée', 20_000);
+  const added = page.locator('section[aria-label="Produits ajoutés à ma routine"]');
+  await added.waitFor({ state: 'visible', timeout: 20_000 });
+  await added.locator('a', { hasText: /Paula/i }).first().waitFor({ state: 'visible', timeout: 15_000 });
+  const addedText = await added.innerText();
+  assert(/Paula/i.test(addedText), 'Produit ajouté absent de la section « Produits ajoutés par moi »');
+  assert(/Retirer/i.test(addedText), 'Bouton de retrait absent de la section « Produits ajoutés par moi »');
+  const recoPanel = page.locator('#recommandations');
+  await recoPanel.waitFor({ state: 'visible', timeout: 25_000 });
+  const recoText = await recoPanel.innerText();
+  assert(/Recommandations pour vous/i.test(recoText), 'Panneau de recommandations absent de la page routine');
+  if ((reco.data.recommendations || []).length === 0) {
+    assert(/Aucun produit à ajouter/i.test(recoText), 'Routine complète : le panneau doit indiquer qu’aucun produit n’est à ajouter');
+  } else {
+    assert(/Recommandation vérifiée/i.test(recoText), 'Des recommandations vérifiées étaient attendues dans le panneau');
+  }
+  await shot(ctx, page, '38-routine-product-recos');
+  ctx.notes.push(
+    `Catalogue : recherche par nom et code-barres, fiche détaillée (provenance OBF, INCI, score, ODbL), signalement enregistré, ajout du produit à la routine, page routine avec produit + panneau de recommandations (${(reco.data.recommendations || []).length} proposition(s), ${(reco.data.excluded || []).length} produit(s) écarté(s)).`,
+  );
+  await context.close();
+}
+
 // ============================================================
 // Orchestration
 // ============================================================
@@ -626,6 +733,7 @@ const SCENARIOS: Array<{ name: string; run: (ctx: Ctx) => Promise<void> }> = [
   { name: 'tracking-journal-reminders', run: scenarioTracking },
   { name: 'settings-billing-admin-delete', run: scenarioSettingsBillingAdmin },
   { name: 'mobile-responsive', run: scenarioMobile },
+  { name: 'catalog-recommendations-routine', run: scenarioCatalogRoutine },
 ];
 
 async function main(): Promise<void> {
