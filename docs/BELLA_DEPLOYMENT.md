@@ -172,7 +172,7 @@ CRON_SECRET=<secret aléatoire>
 
 | Variable | Valeur à renseigner | Portée conseillée |
 |---|---|---|
-| `DATABASE_URL` | Chaîne de connexion PostgreSQL de production (ex. Neon/Supabase/Vercel Postgres) avec paramètre SSL si requis ; y appliquer `npm run db:migrate` | Production (+ Preview si base dédiée) |
+| `DATABASE_URL` | Chaîne de connexion PostgreSQL de production (Neon via Vercel > Storage : hôte `-pooler` et `?sslmode=require`, voir §6.5) ; y appliquer les migrations avec le garde-fou (`ALLOW_REMOTE_MIGRATE=1`) | Production (+ Preview si base dédiée) |
 | `APP_URL` | `https://<domaine-vercel>` (sans slash final) | Production |
 | `AUTH_URL` | `https://<domaine-vercel>` (identique à l'URI déclarée chez Google) | Production |
 | `AUTH_SECRET` | Secret fort (≥ 32 caractères, ex. `openssl rand -base64 48` ; peut être la même valeur que `.env.local` ou une valeur distincte) | Production |
@@ -209,6 +209,27 @@ Notes Vercel :
 | Échange du code, jeton d'identité invalide, erreur interne | `/login?oauth=erreur` | Connexion Google échouée |
 
 Aucun détail technique (code HTTP amont, jeton, secret) n'est placé dans l'URL ou renvoyé au navigateur.
+
+### 6.5 Base PostgreSQL Neon pour la production (Vercel)
+
+Constat (27/12/2026) : sur le déploiement Vercel `bella-blue-one.vercel.app`, le callback Google échouait avec `[google-oauth] erreur interne: DATABASE_URL manquant` — `.env.local` (base Docker locale `127.0.0.1:5433`) n'est jamais envoyé sur Vercel et `DATABASE_URL` n'était pas défini pour la Production. La connexion au démarrage (`/api/auth/google/start`) ne touche pas la base : seule la création de session (callback) échouait.
+
+1. **Créer la base** : Vercel → projet BELLA → *Storage* → *Create Database* → **Neon** (région proche des utilisateurs, ex. Francfort/Paris), connecter au projet, portée **Production** (et Preview si base dédiée). Vercel injecte `DATABASE_URL` (hôte `-pooler`, `?sslmode=require`). Vérifier qu'elle existe bien pour *Production* : une URL distante sans `sslmode=require` est refusée par le garde-fou de migration.
+2. **Deux URL** : l'application utilise l'URL poolée (`-pooler`) via `DATABASE_URL` ; la migration utilise de préférence l'URL **directe** (sans `-pooler`, fournie par Neon ou variable `DATABASE_URL_UNPOOLED`).
+3. **Appliquer les migrations** (migrations uniquement, jamais `db:seed`, voir point 7), dans un terminal local, sans jamais écrire l'URL dans un fichier :
+
+   ```powershell
+   $env:DATABASE_URL = (Read-Host 'URL PostgreSQL Neon (directe, sans -pooler)' -MaskInput)  # PowerShell 7+ ; sinon : $env:DATABASE_URL = '<URL directe>'
+   $env:ALLOW_REMOTE_MIGRATE = '1'
+   npm run db:migrate
+   Remove-Item Env:DATABASE_URL, Env:ALLOW_REMOTE_MIGRATE
+   ```
+
+   Garde-fou (`scripts/migrate.ts` + `src/lib/db-target.ts`) : n'affiche que le type de cible (jamais l'URL, l'hôte ni un identifiant) ; refuse une cible distante sans `ALLOW_REMOTE_MIGRATE=1` ; refuse `ALLOW_REMOTE_MIGRATE=1` si la cible effective est locale (`127.0.0.1`/`localhost`) ; refuse si `DATABASE_URL` ne provient pas de l'environnement (dotenv ne remplace jamais une variable existante, contrôle explicite) ou si SSL n'est pas demandé. Sortie attendue : `[migrate] cible distante (hors réseau local), SSL demandé, URL issue de l'environnement — OK`, puis `+ 001_init.sql appliquée`, `+ 002_open_beauty_facts.sql appliquée`, `+ 003_google_oauth.sql appliquée`, `Migrations terminées.`
+4. **Redéployer** après ajout de `DATABASE_URL` : une variable ajoutée dans Vercel ne s'applique pas au déploiement existant (push sur `main` ou bouton *Redeploy*).
+5. **Vérifier** : `GET https://<domaine-vercel>/api/health` → `200`, `checks.database: true`, `googleOAuthConfigured: true`, `authSecretConfigured: true`, puis un vrai parcours « Continuer avec Google » (nouveau compte → `/profile?bienvenue=1`, déconnexion, reconnexion).
+6. **SSL et pooling** : `pg@8.23.1` avec `Pool` (max 10 par instance) ; l'URL Neon contient `sslmode=require` (traité comme `verify-full` par `pg`) ; si une URL distante n'a ni `sslmode` ni `ssl`, `src/lib/db.ts` active TLS avec vérification du certificat (`buildPoolConfig`). `pool.on('error')` journalise seulement le message (sans URL).
+7. **Ne pas lancer `npm run db:seed` sur la base Neon** : le seed actuel crée `demo@bella.local` avec le mot de passe public `DemoBELLA!2026` et un admin dont le mot de passe vient de `ADMIN_PASSWORD` (par défaut la valeur documentée du `.env.local` local). Après migrations seules, la connexion Google fonctionne (compte, abonnement Découverte, session, audit) mais le catalogue, les ingrédients et le compte admin restent à initialiser avec un seed de production dédié (sans compte démo, mot de passe admin fort fourni par l'environnement).
 
 ## 7. Limites connues en exploitation
 
