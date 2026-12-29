@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {
   ScanBarcode, Camera, Type, Upload, Sparkles, AlertTriangle, CheckCircle2, Info, ShieldAlert, FlaskConical, FileText, History, Trash2, RefreshCw, BookOpen, Microscope, ArrowRight,
 } from 'lucide-react';
-import { api, errMsg, formatDateFR, cx } from '@/lib/client';
+import { api, errMsg, formatDateFR, cx, ApiError } from '@/lib/client';
 import { Alert, Disclaimer, EmptyState, LoadingBlock, PageHeader, ScoreBar, ScoreRing, Spinner } from '@/components/ui';
 import { CameraBarcodeScanner } from '@/components/CameraScanner';
 import { DISCLAIMER_INGREDIENTS } from '@/lib/constants';
@@ -79,6 +79,7 @@ export default function CosmeticScanPage() {
   const [ocrProgress, setOcrProgress] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [missingProduct, setMissingProduct] = useState(false);
   const [notice, setNotice] = useState('');
   const [result, setResult] = useState<ScanRow | null>(null);
   const [history, setHistory] = useState<ScanRow[]>([]);
@@ -105,7 +106,7 @@ export default function CosmeticScanPage() {
       setError('Saisissez un code-barres valide (4 à 32 caractères, chiffres uniquement en général).');
       return;
     }
-    setError(''); setNotice(''); setBusy(true); setTabAxis('all');
+    setError(''); setMissingProduct(false); setNotice(''); setBusy(true); setTabAxis('all');
     try {
       const d = await api<{ scan: ScanRow; notice?: string }>('/api/scan/cosmetic', { method: 'POST', body: JSON.stringify({ barcode: code }) });
       setResult(d.scan);
@@ -114,8 +115,20 @@ export default function CosmeticScanPage() {
       await loadHistory();
     } catch (e) {
       setError(errMsg(e));
+      if (e instanceof ApiError && e.status === 404) setMissingProduct(true);
     } finally {
       setBusy(false);
+    }
+  }
+
+  function openInciTab(withPhoto = false) {
+    setTab('inci');
+    setMissingProduct(false);
+    setError('');
+    if (withPhoto) {
+      window.setTimeout(() => ocrInputRef.current?.click(), 80);
+    } else {
+      window.setTimeout(() => document.getElementById('cosmetic-inci')?.focus(), 80);
     }
   }
 
@@ -124,7 +137,7 @@ export default function CosmeticScanPage() {
       setError('Saisissez la liste INCI complète (au moins quelques ingrédients), ou photographiez l’étiquette.');
       return;
     }
-    setError(''); setNotice(''); setBusy(true); setTabAxis('all');
+    setError(''); setMissingProduct(false); setNotice(''); setBusy(true); setTabAxis('all');
     try {
       const d = await api<{ scan: ScanRow; notice?: string }>('/api/scan/cosmetic', {
         method: 'POST',
@@ -195,9 +208,26 @@ export default function CosmeticScanPage() {
         eyebrow="Analyses"
         title="Scanner cosmétique"
         subtitle="Code-barres Open Beauty Facts ou liste INCI : sécurité, efficacité et adéquation à votre profil, avec le détail de chaque point de score."
-        actions={result && <button className="btn btn-secondary" onClick={() => { setResult(null); setNotice(''); setError(''); }}><RefreshCw size={15} /> Nouvelle analyse</button>}
+        actions={result && <button className="btn btn-secondary" onClick={() => { setResult(null); setNotice(''); setError(''); setMissingProduct(false); }}><RefreshCw size={15} /> Nouvelle analyse</button>}
       />
-      {error && <div style={{ marginBottom: 16 }}><Alert kind="danger">{error}</Alert></div>}
+      {error && (
+        <div style={{ marginBottom: 16 }}>
+          <Alert kind={missingProduct ? 'warning' : 'danger'} title={missingProduct ? 'Produit introuvable dans Open Beauty Facts' : undefined}>
+            {error}
+            {missingProduct && (
+              <div style={{ marginTop: 10 }}>
+                <div style={{ fontSize: 13, marginBottom: 8, color: 'var(--muted)' }}>
+                  Ce n’est pas une erreur technique : ce code-barres n’est pas référencé (ou sa fiche n’a pas de liste INCI). Aucun produit n’est inventé. Vous pouvez analyser le produit avec sa vraie liste d’ingrédients :
+                </div>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => openInciTab(false)}><Type size={14} /> Saisir la liste INCI à la main</button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => openInciTab(true)}><Camera size={14} /> Photographier la liste des ingrédients</button>
+                </div>
+              </div>
+            )}
+          </Alert>
+        </div>
+      )}
       {notice && <div style={{ marginBottom: 16 }}><Alert kind="info">{notice}</Alert></div>}
 
       <div className="grid lg:grid-cols-[1fr_1.3fr] gap-5" style={{ alignItems: 'start' }}>

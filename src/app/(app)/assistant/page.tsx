@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api, errMsg, formatDateTimeFR, cx } from '@/lib/client';
 import { Alert, LoadingBlock, PageHeader, Spinner } from '@/components/ui';
+import { ASSISTANT_FAQ, type AssistantFaqItem } from '@/lib/assistant-faq';
 
 interface Conversation {
   id: string;
@@ -25,6 +26,8 @@ interface ChatMessage {
   content: string;
   safety_flag: string | null;
   created_at: string;
+  /** Réponse standard BELLA affichée localement, sans appel à l'IA ni persistance serveur. */
+  standard?: boolean;
 }
 
 interface ProfileInfo {
@@ -115,6 +118,18 @@ export default function AssistantPage() {
     } catch (e) {
       setError(errMsg(e));
     }
+  }
+
+  function answerStandard(item: AssistantFaqItem) {
+    if (sending) return;
+    const now = new Date().toISOString();
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setError(''); setNotice('');
+    setMessages((prev) => [
+      ...prev,
+      { id: `faq-q-${stamp}`, role: 'user', content: item.question, safety_flag: null, created_at: now },
+      { id: `faq-a-${stamp}`, role: 'assistant', content: item.answer, safety_flag: null, created_at: now, standard: true },
+    ]);
   }
 
   async function send(textRaw?: string) {
@@ -241,6 +256,13 @@ export default function AssistantPage() {
                 <div style={{ width: 56, height: 56, borderRadius: 18, background: 'var(--mint)', display: 'grid', placeItems: 'center', margin: '0 auto 10px' }}><MessageCircle size={25} color="var(--forest)" /></div>
                 <h2 style={{ fontSize: 23, margin: '0 0 6px' }}>Comment puis-je vous aider aujourd’hui ?</h2>
                 <p style={{ fontSize: 13.5, color: 'var(--muted)', maxWidth: 470, margin: '0 auto 16px' }}>Votre profil est transmis sous forme de résumé texte au fournisseur d’IA configuré. Posez une question sur votre routine, un ingrédient, une habitude…</p>
+                <div style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--muted)', marginBottom: 8 }}>Questions fréquentes · réponse immédiate sans IA</div>
+                <div className="row" style={{ justifyContent: 'center', gap: 8, marginBottom: 16 }}>
+                  {ASSISTANT_FAQ.slice(0, 3).map((f) => (
+                    <button key={f.id} type="button" className="btn btn-primary btn-sm" style={{ whiteSpace: 'normal', textAlign: 'left', height: 'auto' }} onClick={() => answerStandard(f)}>{f.question}</button>
+                  ))}
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--muted)', marginBottom: 8 }}>Ou posez votre question à l’IA</div>
                 <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
                   {SUGGESTIONS.map((s) => (
                     <button key={s} type="button" className="btn btn-secondary btn-sm" style={{ whiteSpace: 'normal', textAlign: 'left', height: 'auto' }} onClick={() => send(s)}>{s}</button>
@@ -254,6 +276,11 @@ export default function AssistantPage() {
                     {m.role === 'assistant' && m.safety_flag === 'reponse_securite' && (
                       <div className="row" style={{ gap: 6, marginBottom: 8, fontSize: 11.5, fontWeight: 800, color: '#8a2f21', background: 'var(--danger-soft)', borderRadius: 8, padding: '5px 9px', alignItems: 'flex-start' }}>
                         <ShieldAlert size={13} style={{ flexShrink: 0, marginTop: 2 }} /> Réponse de sécurité prédéfinie — le fournisseur IA était indisponible. Ceci n’est pas une réponse d’IA.
+                      </div>
+                    )}
+                    {m.standard && (
+                      <div className="row" style={{ gap: 6, marginBottom: 8, fontSize: 11.5, fontWeight: 800, color: 'var(--forest)', background: 'var(--mint)', borderRadius: 8, padding: '5px 9px', alignItems: 'flex-start' }}>
+                        <Info size={13} style={{ flexShrink: 0, marginTop: 2 }} /> Réponse standard BELLA — sans appel à l’IA
                       </div>
                     )}
                     {m.content}
@@ -272,6 +299,13 @@ export default function AssistantPage() {
               </div>
             )}
             <div ref={bottomRef} />
+          </div>
+
+          <div style={{ padding: '9px 14px', borderTop: '1px solid var(--line)', background: '#f8f4ec', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>Réponses immédiates sans IA :</span>
+            {ASSISTANT_FAQ.map((f) => (
+              <button key={f.id} type="button" className="btn btn-ghost btn-sm" style={{ height: 'auto', whiteSpace: 'normal', textAlign: 'left' }} onClick={() => answerStandard(f)} disabled={sending}>{f.question}</button>
+            ))}
           </div>
 
           <form onSubmit={(e) => { e.preventDefault(); send(); }} style={{ padding: '12px 14px', borderTop: '1px solid var(--line)', background: '#fffdf9' }}>

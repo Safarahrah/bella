@@ -41,6 +41,7 @@ export default function FaceScanPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [cameraOn, setCameraOn] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [openMethod, setOpenMethod] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -70,22 +71,45 @@ export default function FaceScanPage() {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setCameraReady(false);
     setCameraOn(false);
   }
 
+  // La balise <video> n'est montée qu'après setCameraOn(true) : on attache donc le flux
+  // dans un effet, une fois la vidéo réellement présente dans le DOM.
+  useEffect(() => {
+    if (!cameraOn || previewUrl) return;
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    const played = video.play();
+    if (played && typeof played.catch === 'function') {
+      played.catch(() => {
+        if (streamRef.current === stream) {
+          setCameraError('La caméra est autorisée mais l’aperçu n’a pas pu démarrer. Réessayez ou importez une photo.');
+        }
+      });
+    }
+  }, [cameraOn, previewUrl]);
+
   async function startCamera() {
     setCameraError('');
+    setCameraReady(false);
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraError('Votre navigateur ne permet pas l’accès à la caméra. Utilisez l’import d’une photo.');
         return;
       }
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => undefined);
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop());
       }
+      streamRef.current = stream;
+      // Monte d'abord <video>, puis l'effet ci-dessus affecte srcObject et lance play().
       setCameraOn(true);
     } catch {
       setCameraError('Impossible d’accéder à la caméra (autorisation refusée ou appareil indisponible). Vous pouvez importer une photo.');
@@ -94,7 +118,10 @@ export default function FaceScanPage() {
 
   function captureFromCamera() {
     const video = videoRef.current;
-    if (!video || !video.videoWidth) return;
+    if (!video || !video.videoWidth) {
+      setCameraError('La caméra n’a pas encore transmis d’image. Patientez une seconde puis réessayez.');
+      return;
+    }
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
@@ -218,7 +245,16 @@ export default function FaceScanPage() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={previewUrl} alt="Aperçu de la photo analysée" style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#1b2521' }} />
               ) : cameraOn ? (
-                <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }} aria-label="Aperçu caméra en direct" />
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  onLoadedData={() => setCameraReady(true)}
+                  onPlaying={() => setCameraReady(true)}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)', display: 'block' }}
+                  aria-label="Aperçu caméra en direct"
+                />
               ) : (
                 <div style={{ textAlign: 'center', padding: 22, color: 'var(--muted)' }}>
                   {scanning ? (
@@ -244,7 +280,7 @@ export default function FaceScanPage() {
               </button>
               {cameraOn ? (
                 <>
-                  <button className="btn btn-clay" onClick={captureFromCamera} disabled={scanning}><Camera size={16} /> Capturer</button>
+                  <button className="btn btn-clay" onClick={captureFromCamera} disabled={scanning || !cameraReady}><Camera size={16} /> Capturer</button>
                   <button className="btn btn-secondary" onClick={stopCamera}><VideoOff size={16} /> Fermer la caméra</button>
                 </>
               ) : (
