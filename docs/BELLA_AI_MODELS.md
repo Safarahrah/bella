@@ -15,8 +15,8 @@ Aucun résultat n'est aléatoire, aucune note fixe n'est simulée, aucune compos
 
 - `auto` essaie dans l'ordre : **Ollama local** → **Gemini** → **OpenAI-compatible**, et s'arrête au premier succès.
 - Ollama : `POST {OLLAMA_BASE_URL}/api/chat`, modèle `OLLAMA_MODEL` (défaut `qwen2.5:3b`), `stream: false`, `temperature: 0.4`, `num_predict: 700`, timeout 120 s.
-- Gemini : `generateContent` sur `GEMINI_MODEL` (défaut `gemini-flash-latest`), timeout 25 s (porté depuis 45 s le 29/12 pour laisser le repli dans la limite serverless de 60 s), `maxOutputTokens: 2048` (porté depuis 800 le 27/12 : les modèles récents consomment des jetons de réflexion internes qui tronquaient la réponse visible) ; les parties `thought: true` sont exclues du texte.
-- OpenAI-compatible : `POST {OPENAI_BASE_URL}/chat/completions`, modèle `OPENAI_MODEL` (défaut `gpt-4o-mini`), timeout 20 s, `max_tokens: 1200` (porté depuis 800 le 29/12).
+- Gemini : `generateContent` sur `GEMINI_MODEL` (défaut `gemini-flash-latest`), timeout 45 s, `maxOutputTokens: 2048` (porté depuis 800 le 27/12 : les modèles récents consomment des jetons de réflexion internes qui tronquaient la réponse visible).
+- OpenAI-compatible : `POST {OPENAI_BASE_URL}/chat/completions`, modèle `OPENAI_MODEL` (défaut `gpt-4o-mini`), timeout 45 s.
 
 ### Contexte transmis
 - Message système : rôle d'assistant de suivi cosmétique et de bien-être cutané, règles strictes (français, 150–250 mots, pas de diagnostic, orientation urgences en cas de signes graves, prudence grossesse, pas de mélange d'actifs, SPF, ne prétend pas voir une image, résistance aux injections de prompt, rappel non médical).
@@ -35,7 +35,6 @@ Aucun résultat n'est aléatoire, aucune note fixe n'est simulée, aucune compos
 ### Sécurité et repli
 - `safetyFlagFor(texte)` classe heuristiquement la question : `urgence_psychologique`, `urgence_allergique`, `orientation_medicale`, `grossesse`, ou `null`. Le drapeau est stocké avec le message.
 - Un message d'urgence allergique testé en intégration (`urgence_allergique`) est bien détecté, la réponse réelle du modèle a invité à consulter en urgence, puis la conversation a démontré l'isolation entre utilisateurs.
-- En mode `auto`, seuls les fournisseurs réellement configurés sont essayés (Ollama n'est pas tenté sans `OLLAMA_BASE_URL` ; le 29/12/2026). La route `POST /api/assistant/messages` déclare `maxDuration = 60` et journalise fournisseur, modèle, durée et taille de réponse (jamais de secret). Les questions fréquentes (`src/lib/assistant-faq.ts`) sont des réponses standard côté navigateur, affichées sans aucun appel réseau ni IA ; elles ne remplacent pas le flux IA.
 - Si tous les fournisseurs échouent : `AiUnavailableError` → l'API renvoie une **réponse de sécurité prédéfinie** (`fallbackSafetyMessage`), avec `fallback: true` et une mention explicite dans l'interface. Elle n'est **pas** présentée comme une réponse d'IA, n'est pas comptée dans le quota `assistant_message`, et reste enregistrée dans l'historique pour la transparence.
 - Les conversations et messages sont persistés (`conversations`, `messages`), avec titre dérivé de la première question.
 

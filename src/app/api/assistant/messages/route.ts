@@ -60,21 +60,17 @@ export async function POST(req: NextRequest) {
     let provider = 'fallback';
     let model = 'fallback';
     let fallback = false;
-    const aiStartedAt = Date.now();
     try {
       const ai = await generateAiReply({ profile, history, userMessage: body.content, context: aiContext || undefined });
       text = ai.text;
       provider = ai.provider;
       model = ai.model;
-      console.info(`[assistant] réponse fournisseur=${provider} modèle=${model} durée=${Date.now() - aiStartedAt}ms caractères=${ai.text.length} produitsContexte=${grounding.products}`);
     } catch (e) {
       if (!(e instanceof AiUnavailableError)) throw e;
       if (flag === 'urgence_psychologique' || flag === 'urgence_allergique' || flag === 'orientation_medicale') {
         text = fallbackSafetyMessage(flag);
         fallback = true;
-        console.warn(`[assistant] repli sécurité flag=${flag} durée=${Date.now() - aiStartedAt}ms`);
       } else {
-        console.error(`[assistant] échec tous fournisseurs durée=${Date.now() - aiStartedAt}ms: ${e.message}`);
         throw new HttpError(503, 'L’assistant IA est momentanément indisponible (aucun fournisseur n’a répondu). Votre message n’a pas été comptabilisé, réessayez plus tard.');
       }
     }

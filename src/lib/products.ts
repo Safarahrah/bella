@@ -327,9 +327,9 @@ export type CosmeticLookupOutcome =
       fromCache: boolean;
       obf?: ObfMappedProduct;
     }
-  | { status: 'incomplete'; pending: Product; obf: ObfMappedProduct; notice: string; fromCache: boolean; obfSource: 'cache' | 'open_beauty_facts' }
-  | { status: 'not_found'; message: string; fromCache?: boolean; obfSource?: 'cache' | 'open_beauty_facts' }
-  | { status: 'error'; message: string; kind: string; httpStatus: number | null; fromCache?: boolean; obfSource?: 'cache' | 'open_beauty_facts' };
+  | { status: 'incomplete'; pending: Product; obf: ObfMappedProduct; notice: string }
+  | { status: 'not_found'; message: string }
+  | { status: 'error'; message: string; kind: string; httpStatus: number | null };
 
 function pendingFromObf(obf: ObfMappedProduct): Product {
   return {
@@ -404,8 +404,6 @@ export async function lookupCosmeticBarcodeOutcome(
         pending: pendingFromObf(res.product),
         obf: res.product,
         notice: 'Fiche Open Beauty Facts trouvée, mais sans liste INCI : impossible de l’analyser. Saisissez la liste INCI manuellement.',
-        fromCache,
-        obfSource: res.source,
       };
     }
     const out = await importObfProduct(res.product, existing);
@@ -438,12 +436,7 @@ export async function lookupCosmeticBarcodeOutcome(
         imported: false, fromCache: res.source === 'cache',
       };
     }
-    return {
-      status: 'not_found',
-      message: 'Produit introuvable dans Open Beauty Facts. Vous pouvez saisir la liste INCI manuellement.',
-      fromCache: res.source === 'cache',
-      obfSource: res.source,
-    };
+    return { status: 'not_found', message: 'Produit introuvable dans Open Beauty Facts. Vous pouvez saisir la liste INCI manuellement.' };
   }
 
   // Erreur réseau, HTTP, JSON, limite de débit ou délai dépassé.
@@ -460,14 +453,7 @@ export async function lookupCosmeticBarcodeOutcome(
       imported: false, fromCache: false,
     };
   }
-  return {
-    status: 'error',
-    message: res.message,
-    kind: res.errorKind,
-    httpStatus: res.httpStatus,
-    fromCache: res.source === 'cache',
-    obfSource: res.source,
-  };
+  return { status: 'error', message: res.message, kind: res.errorKind, httpStatus: res.httpStatus };
 }
 
 /** Recherche un produit par code-barres : base locale puis Open Beauty Facts (ODbL). */

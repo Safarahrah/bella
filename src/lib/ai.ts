@@ -84,16 +84,13 @@ async function callGemini(messages: AiMessage[]): Promise<AiResult> {
       // avant le texte visible ; 800 suffisaient à tronquer la réponse au milieu d'une phrase.
       generationConfig: { temperature: 0.4, maxOutputTokens: 2048 },
     }),
-    // Délai borné : le repli OpenAI doit pouvoir s'exécuter dans la limite serverless (60 s).
-    signal: AbortSignal.timeout(25_000),
+    signal: AbortSignal.timeout(45_000),
     cache: 'no-store',
   });
   if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-  const data = (await res.json()) as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }> };
-  const parts = data.candidates?.[0]?.content?.parts || [];
-  // Certains modèles renvoient des jetons de réflexion internes (thought: true) : on ne garde que le texte visible.
-  const text = parts.filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
-  if (!text) throw new Error(`Réponse Gemini vide${data.candidates?.[0]?.finishReason ? ` (${data.candidates[0].finishReason})` : ''}`);
+  const data = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+  const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+  if (!text) throw new Error('Réponse Gemini vide');
   return { text, provider: 'gemini', model };
 }
 
@@ -105,8 +102,8 @@ async function callOpenAi(messages: AiMessage[]): Promise<AiResult> {
   const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, messages, temperature: 0.4, max_tokens: 1200 }),
-    signal: AbortSignal.timeout(20_000),
+    body: JSON.stringify({ model, messages, temperature: 0.4, max_tokens: 800 }),
+    signal: AbortSignal.timeout(45_000),
     cache: 'no-store',
   });
   if (!res.ok) throw new Error(`OpenAI HTTP ${res.status}`);
@@ -135,14 +132,9 @@ export async function generateAiReply(params: { profile: Profile; history: AiMes
     { role: 'user', content: params.userMessage },
   ];
   const configured = (hasEnv('AI_PROVIDER') || 'auto').toLowerCase();
-  const rawOrder: Array<'ollama' | 'gemini' | 'openai'> =
+  const order: Array<'ollama' | 'gemini' | 'openai'> =
     configured === 'ollama' ? ['ollama'] : configured === 'gemini' ? ['gemini'] : configured === 'openai' ? ['openai'] : ['ollama', 'gemini', 'openai'];
-  // En mode auto, on n'essaie que les fournisseurs réellement configurés : inutile d'attendre
-  // un timeout Ollama local (jusqu'à 120 s) quand seule la clé Gemini ou OpenAI est présente.
-  const available = aiStatus().available;
-  const order = configured === 'auto' ? rawOrder.filter((p) => available.includes(p)) : rawOrder;
   const errors: string[] = [];
-  if (order.length === 0) errors.push('aucun fournisseur IA configuré');
   for (const provider of order) {
     try {
       if (provider === 'ollama') return await callOllama(messages);
