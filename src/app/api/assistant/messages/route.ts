@@ -10,9 +10,6 @@ import { loadAiProductContext } from '@/lib/ai-context';
 import { audit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
-// Un appel Gemini/OpenAI réel peut dépasser le délai serverless par défaut (souvent 10 s).
-// Sans cette limite explicite, la fonction peut être coupée avant d'écrire la réponse.
-export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   try {
