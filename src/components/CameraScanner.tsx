@@ -1,25 +1,120 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Camera, X } from 'lucide-react';
+import { Camera, Check, Copy, ExternalLink, RefreshCw, SwitchCamera, X } from 'lucide-react';
 import { Spinner } from './ui';
+import {
+  QR_CODE_FORMAT,
+  classifyQrContent,
+  resolveScannedProductCode,
+  selectDetectorFormats,
+  type ProductScanKind,
+  type QrContent,
+} from '@/lib/scanner';
 
-interface BarcodeDetectorLike {
-  detect(source: CanvasImageSource): Promise<Array<{ rawValue: string }>>;
+interface DetectedBarcodeLike {
+  rawValue: string;
+  format?: string;
 }
 
-type BarcodeDetectorCtor = new (options: { formats: string[] }) => BarcodeDetectorLike;
+interface BarcodeDetectorLike {
+  detect(source: CanvasImageSource): Promise<DetectedBarcodeLike[]>;
+}
+
+interface BarcodeDetectorCtor {
+  new (options?: { formats?: string[] }): BarcodeDetectorLike;
+  getSupportedFormats?: () => Promise<string[]>;
+}
+
+interface DetectedContent {
+  content: Exclude<QrContent, { kind: 'empty' }>;
+  format?: string;
+}
+
+function getBarcodeDetector(): BarcodeDetectorCtor | null {
+  const BD = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+  return typeof BD === 'function' ? BD : null;
+}
+
+/** Ouvre la caméra : caméra arrière sur mobile, webcam par défaut sur ordinateur. */
+async function requestCameraStream(deviceId: string | null): Promise<MediaStream> {
+  const video: MediaTrackConstraints = {
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+    ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } }),
+  };
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video, audio: false });
+  } catch (e) {
+    const name = e instanceof Error ? e.name : '';
+    // Un choix explicite de caméra ou un refus/absence de caméra ne doit pas être masqué par un second essai.
+    if (deviceId || name === 'NotAllowedError' || name === 'NotFoundError' || name === 'SecurityError') throw e;
+    // Certains ordinateurs refusent facingMode ou les résolutions idéales : essai minimal.
+    return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+  }
+}
+
+function cameraErrorMessage(e: unknown): string {
+  const name = e instanceof Error ? e.name : '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Accès à la caméra refusé. Autorisez la caméra pour ce site (HTTPS requis), puis rouvrez le scanner — ou saisissez le code à la main.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    return 'Aucune caméra utilisable n’a été détectée sur cet appareil. Saisissez le code à la main.';
+  }
+  if (name === 'NotReadableError' || name === 'AbortError') {
+    return 'La caméra est déjà utilisée par une autre application ou momentanément indisponible. Fermez l’autre application, puis rouvrez le scanner — ou saisissez le code à la main.';
+  }
+  return 'Impossible d’accéder à la caméra (autorisation refusée ou appareil indisponible). Saisissez le code à la main.';
+}
+
+function createDetector(BD: BarcodeDetectorCtor, formats: string[]): { detector: BarcodeDetectorLike; qrActive: boolean } {
+  try {
+    return { detector: new BD({ formats }), qrActive: formats.includes(QR_CODE_FORMAT) };
+  } catch {
+    // Certains navigateurs refusent un format isolé sans getSupportedFormats : on retente sans le QR.
+    const linear = formats.filter((f) => f !== QR_CODE_FORMAT);
+    if (linear.length && linear.length !== formats.length) {
+      try {
+        return { detector: new BD({ formats: linear }), qrActive: false };
+      } catch {
+        // dernier essai : formats par défaut du navigateur
+      }
+    }
+    return { detector: new BD(), qrActive: false };
+  }
+}
 
 /**
- * Scanner de code-barres via la caméra et l'API native BarcodeDetector.
- * Si le navigateur ne la prend pas en charge, un message clair invite à la saisie manuelle.
+ * Scanner de codes-barres et de QR codes via la caméra et l'API native BarcodeDetector.
+ * Un QR code contenant un code produit (numérique ou fiche Open Beauty / Food Facts) est transmis
+ * à `onDetected` comme un code-barres ; tout autre QR est affiché (lien ouvrable, copie).
+ * Si le navigateur ne fournit pas BarcodeDetector, un message clair invite à la saisie manuelle.
  */
-export function CameraBarcodeScanner({ formats, onDetected, onCancel }: { formats: string[]; onDetected: (code: string) => void; onCancel: () => void }) {
+export function CameraBarcodeScanner({
+  formats,
+  kind,
+  onDetected,
+  onCancel,
+}: {
+  formats: string[];
+  kind: ProductScanKind;
+  onDetected: (code: string) => void;
+  onCancel: () => void;
+}) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const onDetectedRef = useRef(onDetected);
   onDetectedRef.current = onDetected;
+  const activeDeviceRef = useRef<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(true);
+  const [detected, setDetected] = useState<DetectedContent | null>(null);
+  const [copyState, setCopyState] = useState<'idle' | 'ok' | 'error'>('idle');
+  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [cameras, setCameras] = useState<Array<{ deviceId: string; label: string }>>([]);
+  const [attempt, setAttempt] = useState(0);
+  const [qrSupported, setQrSupported] = useState(true);
   const formatsKey = formats.join(',');
 
   useEffect(() => {
@@ -27,80 +122,252 @@ export function CameraBarcodeScanner({ formats, onDetected, onCancel }: { format
     let timer: number | null = null;
     let cancelled = false;
 
+    const stopStream = () => {
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+      const video = videoRef.current;
+      if (video && video.srcObject) video.srcObject = null;
+    };
+    const stopLoop = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+    };
+
     (async () => {
-      const BD = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+      setError('');
+      setDetected(null);
+      setCopyState('idle');
+      setStarting(true);
+      setCameras([]);
+
+      const BD = getBarcodeDetector();
       if (!BD) {
-        setError('La détection automatique de codes-barres n’est pas disponible dans ce navigateur (API BarcodeDetector). Saisissez le code à la main : le résultat est identique.');
+        setError('La détection automatique de codes-barres et de QR codes n’est pas disponible dans ce navigateur (API native BarcodeDetector). Saisissez le code à la main : le résultat est identique.');
         setStarting(false);
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('La caméra n’est pas accessible dans ce contexte. Saisissez le code-barres à la main.');
+        setError('La caméra n’est pas accessible dans ce contexte (HTTPS requis, ou navigateur sans accès caméra). Saisissez le code à la main.');
         setStarting(false);
         return;
       }
+
+      let supported: string[] | null = null;
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        if (typeof BD.getSupportedFormats === 'function') supported = await BD.getSupportedFormats();
+      } catch {
+        supported = null;
+      }
+      const usable = selectDetectorFormats(formatsKey ? formatsKey.split(',') : [], supported);
+      if (usable.length === 0) {
+        setError('Ce navigateur ne prend en charge aucun format de code-barres ni QR code compatible. Saisissez le code à la main.');
+        setStarting(false);
+        return;
+      }
+
+      let detector: BarcodeDetectorLike;
+      let qrActive = usable.includes(QR_CODE_FORMAT);
+      try {
+        const created = createDetector(BD, usable);
+        detector = created.detector;
+        qrActive = created.qrActive;
+      } catch {
+        setError('La détection automatique de codes-barres et de QR codes n’est pas disponible dans ce navigateur (API native BarcodeDetector). Saisissez le code à la main : le résultat est identique.');
+        setStarting(false);
+        return;
+      }
+      if (cancelled) return;
+      setQrSupported(qrActive);
+
+      try {
+        stream = await requestCameraStream(deviceId);
         if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+          stopStream();
           return;
         }
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => undefined);
+        const video = videoRef.current;
+        if (video) {
+          video.srcObject = stream;
+          await video.play().catch(() => undefined);
         }
-        let detector: BarcodeDetectorLike;
+        if (cancelled) {
+          stopStream();
+          return;
+        }
+        let activeId = '';
         try {
-          detector = new BD({ formats: formatsKey.split(',') });
+          activeId = stream.getVideoTracks()[0]?.getSettings?.().deviceId || '';
         } catch {
-          detector = new BD({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+          activeId = '';
         }
+        activeDeviceRef.current = activeId || deviceId;
         setStarting(false);
-        timer = window.setInterval(async () => {
-          const v = videoRef.current;
-          if (!v || v.readyState < 2) return;
-          try {
-            const codes = await detector.detect(v);
-            const raw = codes.find((c) => c.rawValue && c.rawValue.trim().length >= 6)?.rawValue.trim();
-            if (raw) {
-              if (timer) window.clearInterval(timer);
-              timer = null;
-              stream?.getTracks().forEach((t) => t.stop());
-              onDetectedRef.current(raw);
-            }
-          } catch {
-            // trame illisible : on réessaie à la suivante
+
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          if (!cancelled) {
+            const videoInputs = devices
+              .filter((d) => d.kind === 'videoinput' && d.deviceId)
+              .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Caméra ${i + 1}` }));
+            setCameras(videoInputs.length > 1 ? videoInputs : []);
           }
-        }, 450);
-      } catch {
-        setError('Impossible d’accéder à la caméra (autorisation refusée ou appareil indisponible). Saisissez le code-barres à la main.');
+        } catch {
+          // la liste des caméras est un confort : le scan fonctionne sans elle
+        }
+
+        const tick = async () => {
+          if (cancelled) return;
+          const v = videoRef.current;
+          if (v && v.readyState >= 2 && v.videoWidth > 0) {
+            try {
+              const codes = await detector.detect(v);
+              if (cancelled) return;
+              const hit = codes.find((c) => typeof c.rawValue === 'string' && c.rawValue.trim().length >= 4);
+              if (hit) {
+                const raw = hit.rawValue.trim();
+                if (typeof navigator.vibrate === 'function') navigator.vibrate(40);
+                const code = resolveScannedProductCode(raw, hit.format, kind);
+                if (code) {
+                  stopLoop();
+                  stopStream();
+                  onDetectedRef.current(code);
+                  return;
+                }
+                const content = classifyQrContent(raw);
+                if (content.kind !== 'empty') {
+                  stopLoop();
+                  stopStream();
+                  setDetected({ content, format: hit.format });
+                  return;
+                }
+              }
+            } catch {
+              // trame illisible : on réessaie à la suivante
+            }
+          }
+          if (!cancelled) timer = window.setTimeout(tick, 300);
+        };
+        timer = window.setTimeout(tick, 200);
+      } catch (e) {
+        if (cancelled) return;
+        stopStream();
+        setError(cameraErrorMessage(e));
         setStarting(false);
       }
     })();
 
     return () => {
       cancelled = true;
-      if (timer) window.clearInterval(timer);
-      stream?.getTracks().forEach((t) => t.stop());
+      stopLoop();
+      stopStream();
     };
-  }, [formatsKey]);
+  }, [formatsKey, kind, deviceId, attempt]);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
+
+  function switchCamera() {
+    if (cameras.length < 2) return;
+    const currentIndex = cameras.findIndex((c) => c.deviceId === activeDeviceRef.current);
+    const current = currentIndex >= 0 ? currentIndex : 0;
+    const next = cameras[(current + 1) % cameras.length];
+    if (next && next.deviceId && next.deviceId !== activeDeviceRef.current) setDeviceId(next.deviceId);
+  }
+
+  function resetScan() {
+    setDetected(null);
+    setCopyState('idle');
+    setAttempt((n) => n + 1);
+  }
+
+  async function copyDetected() {
+    if (!detected) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('presse-papiers indisponible');
+      await navigator.clipboard.writeText(detected.content.value);
+      setCopyState('ok');
+    } catch {
+      setCopyState('error');
+    }
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopyState('idle'), 2200);
+  }
+
+  const isQr = detected?.format === QR_CODE_FORMAT;
+  const valueStyle = { wordBreak: 'break-word', overflowWrap: 'anywhere' } as const;
 
   return (
     <div className="card" style={{ padding: 16, background: '#173f34', color: '#fff', border: 'none' }}>
-      <div className="row-between" style={{ marginBottom: 10 }}>
-        <div className="row" style={{ gap: 8 }}><Camera size={18} color="#e8c37b" /><strong style={{ fontSize: 14.5 }}>Scanner un code-barres</strong></div>
-        <button type="button" className="btn btn-ghost btn-icon" onClick={onCancel} aria-label="Fermer le scanner" style={{ color: '#fff' }}><X size={18} /></button>
+      <div className="row-between" style={{ marginBottom: 10, gap: 8 }}>
+        <div className="row" style={{ gap: 8, minWidth: 0 }}>
+          <Camera size={18} color="#e8c37b" style={{ flexShrink: 0 }} />
+          <strong style={{ fontSize: 14.5, lineHeight: 1.25 }}>{qrSupported ? 'Scanner un code-barres ou un QR code' : 'Scanner un code-barres'}</strong>
+        </div>
+        <div className="row" style={{ gap: 2, flexShrink: 0 }}>
+          {!error && cameras.length > 1 && (
+            <button type="button" className="btn btn-ghost btn-icon" onClick={switchCamera} aria-label="Changer de caméra" title="Changer de caméra" style={{ color: '#fff' }}>
+              <SwitchCamera size={18} />
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost btn-icon" onClick={onCancel} aria-label="Fermer le scanner" style={{ color: '#fff' }}>
+            <X size={18} />
+          </button>
+        </div>
       </div>
+
       {error ? (
-        <p style={{ fontSize: 13, color: '#f6d8b0', margin: 0 }}>{error}</p>
+        <p role="alert" style={{ fontSize: 13, color: '#f6d8b0', margin: 0, lineHeight: 1.5 }}>{error}</p>
+      ) : detected ? (
+        <div role="status" aria-live="polite" style={{ background: 'rgba(255,255,255,.08)', borderRadius: 16, padding: 14 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: '#e8c37b', marginBottom: 6 }}>
+            {isQr ? 'QR code détecté' : 'Code détecté'}
+          </div>
+          <div style={{ maxHeight: 132, overflowY: 'auto', fontSize: 14, lineHeight: 1.5 }}>
+            {detected.content.kind === 'url' ? (
+              <a href={detected.content.href} target="_blank" rel="noopener noreferrer" style={{ color: '#f4dca8', textDecoration: 'underline', ...valueStyle }}>
+                {detected.content.value}
+              </a>
+            ) : (
+              <span style={{ color: '#fff', userSelect: 'text', ...valueStyle }}>{detected.content.value}</span>
+            )}
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            {detected.content.kind === 'url' && (
+              <a className="btn btn-secondary btn-sm" href={detected.content.href} target="_blank" rel="noopener noreferrer">
+                <ExternalLink size={14} /> Ouvrir le lien
+              </a>
+            )}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={copyDetected}>
+              {copyState === 'ok' ? <Check size={14} /> : <Copy size={14} />}
+              {copyState === 'ok' ? 'Copié' : copyState === 'error' ? 'Copie impossible' : 'Copier'}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={resetScan} style={{ background: '#e8c37b', color: '#173f34', border: '1px solid #e8c37b' }}>
+              <RefreshCw size={14} /> Scanner à nouveau
+            </button>
+          </div>
+          <p style={{ fontSize: 12, color: 'rgba(255,255,255,.68)', margin: '10px 0 0', lineHeight: 1.45 }}>
+            {copyState === 'error'
+              ? 'Copie automatique impossible dans ce contexte : sélectionnez le texte ci-dessus pour le copier.'
+              : isQr
+                ? 'Ce QR code ne correspond pas à un code produit BELLA. Ouvrez le lien, copiez le contenu ou scannez un autre code.'
+                : 'Ce code n’est pas reconnu comme un code produit pour ce scan. Copiez-le ou scannez un autre code.'}
+          </p>
+        </div>
       ) : (
         <>
           <div style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', background: '#000', aspectRatio: '16 / 10' }}>
-            <video ref={videoRef} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} aria-label="Aperçu caméra pour scanner un code-barres" />
-            <div style={{ position: 'absolute', inset: '22% 12%', border: '2px solid #e8c37b', borderRadius: 14, boxShadow: '0 0 0 999px rgba(0,0,0,.28)' }} />
+            <video ref={videoRef} playsInline muted autoPlay style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} aria-label="Aperçu caméra pour scanner un code-barres ou un QR code" />
+            <div aria-hidden="true" style={{ position: 'absolute', inset: '10% 22%', border: '2px solid #e8c37b', borderRadius: 14, boxShadow: '0 0 0 999px rgba(0,0,0,.28)', pointerEvents: 'none' }} />
           </div>
-          <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,.75)', margin: '10px 0 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-            {starting ? <Spinner label="Ouverture de la caméra…" /> : 'Placez le code-barres dans le cadre. La détection est locale et automatique.'}
+          <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,.78)', margin: '10px 0 0', display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1.45 }}>
+            {starting ? <Spinner label="Ouverture de la caméra…" /> : qrSupported
+              ? 'Placez le code-barres ou le QR code dans le cadre. La détection est locale et automatique.'
+              : 'Placez le code-barres dans le cadre. La détection est locale et automatique.'}
           </p>
         </>
       )}

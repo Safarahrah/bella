@@ -340,6 +340,191 @@ async function scenarioFood(ctx: Ctx): Promise<void> {
   await context.close();
 }
 
+// --- Scanner caméra (BarcodeDetector) : caméra et API native simulées de manière déterministe ---
+// L'API BarcodeDetector n'existe pas dans Edge desktop headless : on injecte un détecteur factice
+// qui restitue les codes poussés dans window.__bellaScan.queue, et une caméra factice (MediaStream).
+const FAKE_SCANNER_INIT = `
+(() => {
+  const fake = { queue: [], calls: [], formats: [] };
+  Object.defineProperty(window, '__bellaScan', { value: fake, configurable: true });
+  const makeStream = (requestedId) => {
+    const deviceId = requestedId || 'cam-arriere';
+    const canvas = document.createElement('canvas');
+    canvas.width = 640; canvas.height = 480; canvas.style.display = 'none';
+    const ctx = canvas.getContext('2d');
+    if (ctx) { ctx.fillStyle = '#173f34'; ctx.fillRect(0, 0, 640, 480); }
+    document.body.appendChild(canvas);
+    let stream;
+    try { stream = typeof canvas.captureStream === 'function' ? canvas.captureStream(5) : new MediaStream(); } catch { stream = new MediaStream(); }
+    for (const track of stream.getVideoTracks()) {
+      const nativeStop = track.stop.bind(track);
+      try { track.stop = () => { try { nativeStop(); } catch {} canvas.remove(); }; } catch {}
+      try { track.getSettings = () => ({ deviceId, facingMode: deviceId === 'cam-avant' ? 'user' : 'environment', width: 640, height: 480 }); } catch {}
+    }
+    return stream;
+  };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: {
+      getUserMedia: async (constraints) => {
+        const v = constraints && constraints.video;
+        const reqId = v && typeof v === 'object' && v.deviceId ? (v.deviceId.exact || v.deviceId.ideal || '') : '';
+        const facing = v && typeof v === 'object' && v.facingMode ? (v.facingMode.ideal || v.facingMode) : null;
+        fake.calls.push({ deviceId: reqId, facingMode: facing });
+        return makeStream(reqId);
+      },
+      enumerateDevices: async () => [
+        { kind: 'videoinput', deviceId: 'cam-arriere', label: 'Caméra arrière', groupId: 'a' },
+        { kind: 'videoinput', deviceId: 'cam-avant', label: 'Caméra avant', groupId: 'b' },
+      ],
+    },
+  });
+  // Le flux simulé peut ne pas produire de vraies trames en headless : la boucle de détection doit
+  // simplement voir une vidéo « prête » pour appeler le BarcodeDetector simulé.
+  try {
+    Object.defineProperty(HTMLMediaElement.prototype, 'readyState', { configurable: true, get: () => 4 });
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { configurable: true, get: () => 640 });
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { configurable: true, get: () => 480 });
+    HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+  } catch {}
+  class FakeBarcodeDetector {
+    constructor(options) { this.formats = (options && options.formats) || []; fake.formats = this.formats; }
+    static async getSupportedFormats() { return ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code']; }
+    async detect() {
+      await new Promise((r) => setTimeout(r, 20));
+      const next = fake.queue.shift();
+      return next ? [next] : [];
+    }
+  }
+  Object.defineProperty(window, 'BarcodeDetector', { value: FakeBarcodeDetector, configurable: true, writable: true });
+})();
+`;
+
+type FakeScanWindow = {
+  __bellaScan: {
+    queue: Array<{ rawValue: string; format?: string }>;
+    calls: Array<{ deviceId: string; facingMode: string | null }>;
+    formats: string[];
+  };
+};
+
+async function pushFakeScan(page: Page, payload: { rawValue: string; format?: string }): Promise<void> {
+  await page.evaluate((p) => {
+    (window as unknown as FakeScanWindow).__bellaScan.queue.push(p);
+  }, payload);
+}
+
+async function scenarioScanner(ctx: Ctx): Promise<void> {
+  // a) Desktop 1366×900 : QR générique, « Scanner à nouveau », bascule caméra, QR = code produit local
+  {
+    const context = await newContext(ctx.browser);
+    await context.addInitScript({ content: FAKE_SCANNER_INIT });
+    const page = await context.newPage();
+    const u = await createApiUser('scanner-desktop');
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/scan/cosmetic`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#cosmetic-barcode', { timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Scanner avec la caméra' }).click();
+    await waitText(page, /Placez le code-barres ou le QR code/, 10_000);
+    const state = await page.evaluate(() => {
+      const w = (window as unknown as FakeScanWindow).__bellaScan;
+      return { calls: w.calls, formats: w.formats };
+    });
+    assert(state.formats.includes('qr_code') && state.formats.includes('ean_13'), 'Formats BarcodeDetector attendus : ean_13 + qr_code');
+    assert(state.calls[0]?.facingMode === 'environment', 'La caméra arrière doit être préférée (facingMode environment)');
+
+    await pushFakeScan(page, { rawValue: 'https://exemple.fr/promo?utm=qr', format: 'qr_code' });
+    await waitText(page, 'QR code détecté', 10_000);
+    const link = page.getByRole('link', { name: /Ouvrir le lien/ });
+    assert((await link.getAttribute('href')) === 'https://exemple.fr/promo?utm=qr', 'Lien du QR code inattendu');
+    assert((await link.getAttribute('target')) === '_blank', 'Le lien QR doit s’ouvrir dans un nouvel onglet');
+    const rel = (await link.getAttribute('rel')) || '';
+    assert(/noopener/.test(rel) && /noreferrer/.test(rel), 'rel noopener noreferrer requis sur le lien QR');
+    assert((await page.inputValue('#cosmetic-barcode')) === '', 'Un QR générique ne doit pas remplir le champ code-barres');
+    await shot(ctx, page, '12b-scanner-qr-desktop');
+
+    await page.getByRole('button', { name: /Scanner à nouveau/ }).click();
+    await waitText(page, /Placez le code-barres ou le QR code/, 10_000);
+    await page.getByRole('button', { name: 'Changer de caméra' }).click();
+    await page.waitForFunction(() => (window as unknown as FakeScanWindow).__bellaScan.calls.some((c) => c.deviceId === 'cam-avant'), undefined, { timeout: 10_000 });
+    await waitText(page, /Placez le code-barres ou le QR code/, 10_000);
+
+    await pushFakeScan(page, { rawValue: '0787734079020', format: 'qr_code' });
+    await page.locator('h2', { hasText: /Paula/i }).first().waitFor({ state: 'visible', timeout: 25_000 });
+    assert((await page.inputValue('#cosmetic-barcode')) === '0787734079020', 'Le code extrait du QR doit remplir le champ');
+    await waitText(page, 'Score global');
+    await shot(ctx, page, '12c-scanner-qr-produit-desktop');
+    ctx.notes.push('Scanner desktop : QR URL → panneau (lien sécurisé, aucune analyse), « Scanner à nouveau », bascule caméra avant, QR numérique → champ rempli → analyse réelle du produit local.');
+    await context.close();
+  }
+
+  // b) Desktop sans API native BarcodeDetector → repli explicite et saisie manuelle intacte
+  {
+    const context = await newContext(ctx.browser);
+    await context.addInitScript({ content: 'Object.defineProperty(window, "BarcodeDetector", { value: undefined, configurable: true, writable: true });' });
+    const page = await context.newPage();
+    const u = await createApiUser('scanner-fallback');
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/scan/food`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('input[aria-label="Code-barres alimentaire"]', { timeout: 15_000 });
+    await page.getByRole('button', { name: 'Scanner avec la caméra' }).click();
+    await waitText(page, /n’est pas disponible dans ce navigateur/i, 10_000);
+    const input = page.getByLabel('Code-barres alimentaire');
+    await input.fill('3017620422003');
+    assert((await input.inputValue()) === '3017620422003', 'Saisie manuelle indisponible après repli');
+    await shot(ctx, page, '12d-scanner-repli-desktop');
+    ctx.notes.push('Scanner desktop sans BarcodeDetector : message de repli clair, saisie manuelle intacte, aucune analyse déclenchée.');
+    await context.close();
+  }
+
+  // c) Mobile 390×844 : caméra arrière préférée, QR de fiche OBF → analyse locale, panneau QR générique sans débordement
+  {
+    const context = await newContext(ctx.browser, { viewport: { width: 390, height: 844 }, isMobile: true });
+    await context.addInitScript({ content: FAKE_SCANNER_INIT });
+    const page = await context.newPage();
+    const assertNoOverflow = async (label: string) => {
+      const info = await page.evaluate(() => {
+        const doc = document.documentElement;
+        const px = doc.scrollWidth - doc.clientWidth;
+        const offenders = px > 1
+          ? Array.from(document.querySelectorAll('body *'))
+              .map((el) => ({ el, r: el.getBoundingClientRect() }))
+              .filter(({ r }) => r.right > doc.clientWidth + 1 || r.left < -1)
+              .slice(0, 5)
+              .map(({ el, r }) => `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').replace(/\s+/g, '.').slice(0, 30)}[${Math.round(r.left)}→${Math.round(r.right)}] « ${(el.textContent || '').trim().slice(0, 30)} »`)
+          : [];
+        return { px, offenders };
+      });
+      assert(info.px <= 1, `${label} : débordement horizontal de ${info.px}px (${info.offenders.join(' | ')})`);
+    };
+    const u = await createApiUser('scanner-mobile');
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/scan/cosmetic`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#cosmetic-barcode', { timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Scanner avec la caméra' }).click();
+    await waitText(page, /Placez le code-barres ou le QR code/, 10_000);
+    await assertNoOverflow('Scanner caméra ouvert');
+    await pushFakeScan(page, { rawValue: 'https://world.openbeautyfacts.org/product/0787734079020/produit-test', format: 'qr_code' });
+    await page.locator('h2', { hasText: /Paula/i }).first().waitFor({ state: 'visible', timeout: 25_000 });
+    await waitText(page, 'Score global');
+    assert((await page.inputValue('#cosmetic-barcode')) === '0787734079020', 'Le QR Open Beauty Facts doit extraire le code-barres');
+    await assertNoOverflow('Résultat d’analyse sur mobile');
+
+    await page.getByRole('button', { name: 'Scanner avec la caméra' }).click();
+    await waitText(page, /Placez le code-barres ou le QR code/, 10_000);
+    await pushFakeScan(page, { rawValue: 'https://exemple.fr/bonjour-bella', format: 'qr_code' });
+    await waitText(page, 'QR code détecté', 10_000);
+    await assertNoOverflow('Panneau QR sur mobile');
+    await shot(ctx, page, '12e-scanner-qr-mobile');
+    const mobileState = await page.evaluate(() => (window as unknown as FakeScanWindow).__bellaScan.calls);
+    assert(mobileState[0]?.facingMode === 'environment', 'Mobile : caméra arrière attendue en priorité');
+    ctx.notes.push('Scanner mobile 390×844 : caméra arrière préférée, QR de fiche Open Beauty Facts → code extrait → analyse réelle, panneau QR générique sans débordement horizontal.');
+    await context.close();
+  }
+}
+
 async function scenarioFace(ctx: Ctx): Promise<void> {
   // a) Sans consentement visage : écran de blocage explicite
   {
@@ -728,6 +913,7 @@ const SCENARIOS: Array<{ name: string; run: (ctx: Ctx) => Promise<void> }> = [
   { name: 'register-profile-routine', run: scenarioRegisterProfileRoutine },
   { name: 'scan-cosmetic', run: scenarioCosmetic },
   { name: 'scan-food', run: scenarioFood },
+  { name: 'scanner-camera-barcode-detector', run: scenarioScanner },
   { name: 'scan-face-mediapipe', run: scenarioFace },
   { name: 'assistant-ia', run: scenarioAssistant },
   { name: 'tracking-journal-reminders', run: scenarioTracking },
@@ -757,7 +943,11 @@ async function main(): Promise<void> {
     const browserVersion = browser.version();
     console.log(`[e2e] version navigateur : ${browserVersion}`);
 
-    for (const sc of SCENARIOS) {
+    // E2E_ONLY=nom1,nom2 permet de rejouer uniquement certains scénarios (ex. sans Ollama local).
+    const only = (process.env.E2E_ONLY || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const scenarios = only.length ? SCENARIOS.filter((s) => only.includes(s.name)) : SCENARIOS;
+    if (only.length && scenarios.length === 0) throw new Error(`Aucun scénario E2E ne correspond à E2E_ONLY=${only.join(',')}`);
+    for (const sc of scenarios) {
       const t0 = Date.now();
       const ctx: Ctx = { browser, base: BASE, runId: RUN_ID, artifacts: ARTIFACTS, screenshots: [], notes: [] };
       const consoleErrors: string[] = [];

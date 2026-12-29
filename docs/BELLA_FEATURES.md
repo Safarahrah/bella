@@ -44,6 +44,7 @@ Légende de l'état : **Testé** = vérifié par un test automatisé exécuté a
 
 ### 5.1 Scan cosmétique (`/scan/cosmetic`)
 - Deux entrées : code-barres (catalogue local puis Open Beauty Facts) ou liste INCI (saisie manuelle ou OCR Tesseract.js dans le navigateur).
+- Scanner caméra (API native `BarcodeDetector`, sans dépendance) : codes-barres linéaires (EAN-8/13, UPC-A/E, Code 128) et **QR codes** sur mobile (caméra arrière préférée, bascule si plusieurs caméras) et ordinateur ; un QR numérique ou pointant vers une fiche Open Beauty Facts est traité comme le code-barres correspondant ; un QR générique est affiché (lien http(s) sécurisé ouvrable dans un nouvel onglet, copie, « Scanner à nouveau ») sans déclencher d'analyse ; formats filtrés via `getSupportedFormats()`, repli explicite vers la saisie manuelle si l'API ou la caméra est indisponible ; détection locale, aucune image envoyée.
 - Moteur `cosmetic-rules-v1` sur 70 ingrédients : score global = sécurité 40 % + efficacité 35 % + adéquation au profil 25 %, avec détail de chaque delta et taux de reconnaissance.
 - INCI inconnue (aucun ingrédient reconnu) → « Analyse impossible : aucun ingrédient n'a été reconnu dans la liste. », sécurité = 0, adéquation = 0, mention « partiellement reconnue ».
 - Quota plan Découverte : 3 analyses/jour ; un code-barres introuvable (404) ne consomme pas de quota.
@@ -51,6 +52,7 @@ Légende de l'état : **Testé** = vérifié par un test automatisé exécuté a
 
 ### 5.2 Scan alimentaire (`/scan/food`)
 - Recherche par code-barres via Open Food Facts, cache local `food_products` de 30 jours.
+- Scanner caméra (API native `BarcodeDetector`) : codes-barres EAN-8/13 et UPC-A/E + QR codes (code numérique 6 à 14 chiffres ou lien Open Food Facts `/product/<code>` directement analysé ; autre QR affiché avec lien/copie sans analyse). Repli explicite vers la saisie manuelle si l'API ou la caméra est indisponible.
 - Moteur `food-rules-v1` : score « repère alimentaire » (base 68, Nutri-Score, NOVA, additifs, sucres, graisses saturées, sel, fibres, protéines, alcool pendant grossesse, allergènes déclarés, profil imperfections).
 - Alertes allergènes et grossesse ; distinction explicite entre repère de bien-être et diagnostic.
 - **État** : Testé (unitaire + intégration + E2E : Nutella réel, code inconnu → erreur explicite, second scan servi par le cache).

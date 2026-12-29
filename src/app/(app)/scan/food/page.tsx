@@ -128,17 +128,18 @@ export default function FoodScanPage() {
       {notice && <div style={{ marginBottom: 16 }}><Alert kind="info">{notice}</Alert></div>}
 
       <div className="grid lg:grid-cols-[1fr_1.3fr] gap-5" style={{ alignItems: 'start' }}>
-        <div className="stack" style={{ gap: 16 }}>
+        <div className="stack" style={{ gap: 16, minWidth: 0 }}>
           <section className="card">
             <h2 style={{ fontSize: 22, margin: '0 0 6px' }}>Code-barres du produit</h2>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: '0 0 12px' }}>Les données proviennent d’Open Food Facts, base collaborative ouverte. Seul le code-barres est envoyé à cette base ; aucune donnée de votre profil ne la quitte.</p>
             <div className="row" style={{ gap: 8, flexWrap: 'nowrap', marginBottom: 10 }}>
               <input className="input" inputMode="numeric" autoComplete="off" placeholder="Ex. 3017620422003" aria-label="Code-barres alimentaire" value={barcode} onChange={(e) => setBarcode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') analyze(); }} />
-              <button type="button" className="btn btn-secondary btn-icon" onClick={() => setCameraOpen((v) => !v)} aria-label="Scanner avec la caméra" title="Scanner avec la caméra"><Camera size={18} /></button>
+              <button type="button" className="btn btn-secondary btn-icon" onClick={() => setCameraOpen((v) => !v)} aria-label="Scanner avec la caméra" title="Scanner avec la caméra (code-barres ou QR code)"><Camera size={18} /></button>
             </div>
             {cameraOpen && (
               <div style={{ marginBottom: 12 }}>
                 <CameraBarcodeScanner
+                  kind="food"
                   formats={['ean_13', 'ean_8', 'upc_a', 'upc_e']}
                   onDetected={(code) => { setCameraOpen(false); setBarcode(code); analyze(code); }}
                   onCancel={() => setCameraOpen(false)}
@@ -191,7 +192,7 @@ export default function FoodScanPage() {
           </section>
         </div>
 
-        <div className="stack" style={{ gap: 18 }}>
+        <div className="stack" style={{ gap: 18, minWidth: 0 }}>
           {!result || !p || !a ? (
             <section className="card" style={{ textAlign: 'center', padding: '38px 24px' }}>
               <div style={{ width: 64, height: 64, borderRadius: 20, background: 'var(--gold-soft)', display: 'grid', placeItems: 'center', margin: '0 auto 12px' }}><Apple size={28} color="#8a6417" /></div>

@@ -6,7 +6,8 @@ Tous les résultats ci-dessous proviennent d'exécutions réelles sur la machine
 
 | Vérification | Commande | Résultat |
 |---|---|---|
-| TypeScript | `npx tsc --noEmit` | Exit 0, aucune erreur |
+| TypeScript | `npx tsc --noEmit` | Exit 0, aucune erreur (contrôle du 28/12/2026 après scanner QR : exit 0) |
+| Scanner caméra QR + codes-barres (28/12/2026) | `npx vitest run` ciblé `tests/unit/scanner.test.ts` + `tests/unit/validation-ai.test.ts` (config temporaire sans `globalSetup`) ; `E2E_ONLY=scanner-camera-barcode-detector npx tsx tests/e2e/run.ts` ; `npm run build` | **26/26 tests unitaires** (16 validation-ai + 10 scanner) ; **1/1 scénario E2E** (desktop + repli + mobile 390×844) ; build exit 0. Les 10 autres scénarios E2E et les 51 tests d'intégration n'ont pas été rejoués lors de cette passe ciblée |
 | Build production | `npm run build` | Exit 0 |
 | Tests unitaires + intégration | `npm test` | **15 fichiers, 180 tests réussis** (129 unitaires + 51 intégration), 165,05 s |
 | Parcours navigateur | `npm run test:e2e` | **10/10 scénarios réussis** (dernier passage après OAuth : assistant 280 caractères via Ollama local ; export RGPD 1,6 Ko ; rapport et 38 captures générés dans `tests/e2e/artifacts/`, ignoré par Git puis purgé) |
@@ -18,7 +19,7 @@ Références précédentes : 26/12/2026 avant OBF : 98 tests (73 unitaires + 25 
 
 Chaque exécution E2E écrit son rapport dans `tests/e2e/artifacts/` (`rapport.md`, `rapport.json` avec horodatage, navigateur, durée par scénario et erreurs console collectées). Ce dossier est ignoré par Git et a été purgé après la recette de livraison ; il est régénéré par `npm run test:e2e`.
 
-## 2. Tests unitaires (129)
+## 2. Tests unitaires (139 au total : 129 au 27/12/2026 + 10 scanner le 28/12/2026)
 
 | Fichier | Nombre | Couverture |
 |---|---|---|
@@ -31,6 +32,7 @@ Chaque exécution E2E écrit son rapport dans `tests/e2e/artifacts/` (`rapport.m
 | `tests/unit/obf.test.ts` | 17 | Open Beauty Facts : mapping OBF → produit BELLA, catégories et priorisation peau/visage/corps/hygiène, déduplication, cache (fiches, recherches 24 h), 404 → `not_found`, 429 + `Retry-After`, timeout, erreur réseau, JSON invalide, HTTP 5xx, code invalide, fusion sans écrasement des champs protégés (`manual_fields`, `data_status='manual'`), doublons (code-barres, `source_id`, nom + marque, variantes), champs manquants, messages d'erreur |
 | `tests/unit/recommendations.test.ts` | 19 | `findDeclaredConflicts` (allergènes, ingrédients à éviter, casse/accents/pourcentage, `displayName`, parfum), exclusions absolues, grossesse/allaitement, peau sensible, solaire avec filtre UV reconnu uniquement, routine complète sans doublon, produits ajoutés à la routine, optionnels (`maxOptional`, `short_routine`), fiches incomplètes non analysables, explications avec actifs, disclaimers sans promesse « sans risque », contexte IA |
 | `tests/unit/google-oauth-state.test.ts` | 20 | État OAuth signé (HMAC) : aller-retour, mauvais secret, altération du contenu/de la signature, structure invalide, expiration, champs manquants/incohérents, `redirectUri` non http(s), normalisation de `next` ; `safeNextPath` (chemins internes acceptés ; URL absolues, `//`, backslashes, schémas, routes `/api`, `/login`, `/register`, caractères de contrôle et chaînes > 300 refusés) ; `normalizeBaseUrl` ; PKCE S256 (vecteur RFC 7636) ; `verifyGoogleIdToken` avec JWKS RS256 local : identité normalisée, mauvaise clé de signature, `aud`/`iss`/`exp`/`nonce`/`sub` invalides, `alg none` et `HS256` refusés, e-mail invalide ou `email_verified` faux/non booléen → `email_unverified`, nom de repli et avatar non HTTPS ignoré, configuration absente/placeholder/`AUTH_SECRET` court → `null` |
+| `tests/unit/scanner.test.ts` | 10 | Scanner caméra (`src/lib/scanner.ts`, 28/12/2026) : validation des codes produit alimentaire (6 à 14 chiffres) et cosmétique (4 à 32 alphanumériques/tirets) ; extraction d'un code depuis un QR numérique ou une URL Open Beauty Facts / Open Food Facts (`/product/<code>`, `?barcode=`, `?code=`) ; refus des domaines usurpés, schémas non http(s) et textes libres ; résolution selon le format détecté (QR vs code-barres linéaire) ; classification du contenu QR (lien http(s) ouvrable vs texte brut, jamais de schéma exécutable) ; sélection des formats `BarcodeDetector` (ajout de `qr_code`, filtrage sur `getSupportedFormats()`) |
 
 ## 3. Tests d'intégration (51) — serveur réel `next start` sur le port 3100
 
@@ -85,7 +87,9 @@ Harnais : `tests/integration/global-setup.ts` démarre le serveur de production,
 - **Suppression et non-régression** (2 tests) : compte Google-only → suppression avec `{ confirm: 'SUPPRIMER' }` sans mot de passe (200), origine étrangère refusée (403, CSRF), mauvaise confirmation refusée (400), puis utilisateur/liaison/sessions supprimés et cookie de session effacé ; compte avec mot de passe relié à Google → suppression sans mot de passe ou avec mauvais mot de passe refusée (401), suppression avec le bon mot de passe acceptée (200) et liaison supprimée en cascade.
 - **Configuration exposée** (1 test) : `GET /api/health` → `googleOAuthConfigured: true`, `authSecretConfigured: true`, sans exposer `client_id` ni `client_secret`.
 
-## 4. Parcours E2E (10/10) — Edge headless sur `next start`, port 3200
+## 4. Parcours E2E (11 scénarios, 10/10 au dernier passage complet du 27/12/2026 ; scénario scanner ajouté le 28/12/2026) — Edge headless sur `next start`, port 3200
+
+> `E2E_ONLY=nom1,nom2` (séparés par des virgules) permet de rejouer uniquement certains scénarios, par exemple sans Ollama local.
 
 Fichier : `tests/e2e/run.ts` (`npm run test:e2e`). Chaque scénario utilise un contexte navigateur isolé ; `cleanupTestData()` supprime les comptes `@integration.bella.test`, les produits manuels préfixés `ITEST ` et les fichiers orphelins. Les `window.confirm` (admin, suppression de journal) sont acceptés par le pilote. Les erreurs console des bibliothèques (`INFO: Created TensorFlow Lite…`) et les 4xx attendus (quota 429, code inconnu 404, admin 403) sont collectées dans le rapport mais ne sont pas comptées comme erreurs applicatives.
 
@@ -95,6 +99,7 @@ Fichier : `tests/e2e/run.ts` (`npm run test:e2e`). Chaque scénario utilise un c
 | `register-profile-routine` | 9,9 s | Inscription réelle (2 cases de consentement) → `/profile?bienvenue=1` ; sélection type/sensibilité/préoccupations/objectifs/préférences, champs texte, consentements ; « Enregistrer et générer ma routine » → `/routine` ; routine de 8 étapes avec Matin, Soir et SPF ; première étape cochée puis persistée après rechargement ; tableau de bord ; déconnexion puis `/dashboard` → `/login` |
 | `scan-cosmetic` | 4,2 s | Code-barres 0787734079020 → fiche Paula's Choice, score, détail, reconnaissance, `cosmetic-rules-v1` ; INCI manuelle → reconnaissance 86 %, Niacinamide en atout, Mica dans le bloc « non reconnus » ouvert ; liste inconnue → « Analyse impossible » ; 4ᵉ analyse → message de quota (HTTP 429) |
 | `scan-food` | 3,1 s | Bouton Nutella → fiche réelle Open Food Facts, source, `food-rules-v1`, décomposition ; code inconnu → message « introuvable » (404) ; second scan → « cache local » |
+| `scanner-camera-barcode-detector` | 6,9 s (28/12/2026) | `BarcodeDetector` et caméra simulés de façon déterministe (API absente d'Edge desktop headless) : **desktop 1366×900** — formats transmis `ean_13` + `qr_code`, caméra arrière préférée (`facingMode: environment`), QR URL générique → panneau « QR code détecté » avec lien `target=_blank` `rel="noopener noreferrer"`, aucun remplissage du champ code-barres ni analyse, « Scanner à nouveau », bascule vers la caméra avant (`deviceId`), QR numérique `0787734079020` → champ rempli et analyse réelle du produit local ; **sans `BarcodeDetector`** — message de repli explicite, saisie manuelle intacte ; **mobile 390×844** — caméra arrière préférée, QR de fiche Open Beauty Facts → code extrait et analyse réelle, panneau QR générique, aucun débordement horizontal à chaque étape |
 | `scan-face-mediapipe` | 4,8 s | Sans consentement : « Autorisez d'abord l'analyse de photos » ; avec consentement : import d'une image JPEG unie → MediaPipe WASM s'exécute dans Edge → « Aucun visage détecté », alerte « Photo non exploitable en l'état », bouton d'enregistrement absent/désactivé, aucun scan enregistré |
 | `assistant-ia` | 24,5 s | Écran vide, question réelle envoyée (avec contexte produits réel enrichi), réponse réelle Ollama locale (229 caractères), fournisseur affiché (`Ollama (local) - qwen2.5:3b`), rechargement, réouverture depuis l'historique, réponse identique et question conservée. Le test accepte tout fournisseur réel affiché (Ollama, Gemini, OpenAI) et trace celui qui a répondu |
 | `tracking-journal-reminders` | 4,0 s | Journal : échelles confort/hydratation/stress, sommeil 7,5 h, symptôme « Tiraillements », note ; confirmation ; rechargement → note affichée et formulaire en mode « Entrée existante — modification » ; rappel « Routine du matin » activé → « Enregistré » → reste coché après rechargement |
@@ -130,6 +135,7 @@ Dernier passage E2E après ajout de la connexion Google (27/12/2026) : **10/10**
 | Précision du scan visage sur de vrais visages | Pas de jeu de photos annotées ni d'étude | Collecter des photos consenties et comparer les indices à des mesures de référence |
 | Indicateurs faciaux côté serveur | Non revérifiés (seul l'indice global l'est) | Recette serveur ou signature des mesures si le modèle de menace l'exige |
 | OCR Tesseract d'une étiquette réelle | Non couvert par l'E2E | Ajouter un scénario avec une photo d'étiquette INCI |
+| Scanner caméra avec un vrai téléphone, une vraie caméra et le vrai `BarcodeDetector` (QR imprimé/écran, code-barres physique) | Non réalisable sur la machine de développement : l'E2E simule l'API native et le flux caméra (Edge desktop headless n'expose pas `BarcodeDetector`) ; les helpers et l'interface sont vérifiés, la lecture optique réelle dépend du navigateur/appareil | Ouvrir `/scan/food` et `/scan/cosmetic` sur Android Chrome (ou Safari iOS 17+ / Chrome desktop) en HTTPS, autoriser la caméra, scanner un EAN-13 et un QR code (numérique, fiche OBF, URL générique) |
 | Envoi réel d'e-mails (Resend) | Aucune clé Resend | Configurer `RESEND_API_KEY` et vérifier l'outbox |
 | Mode démo facturation (`ALLOW_BILLING_DEMO=true`) | Désactivé par défaut | Activer uniquement en démo et tester |
 | Appels réseau réels Open Beauty Facts en E2E | Les tests d'intégration/E2E injectent les réponses OBF dans le cache PostgreSQL pour être déterministes et ne pas dépendre d'un service externe | Ajouter un test manuel ou nocturne contre `world.openbeautyfacts.org` (code-barres réel) avec tolérance d'échec |

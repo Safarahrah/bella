@@ -201,7 +201,7 @@ export default function CosmeticScanPage() {
       {notice && <div style={{ marginBottom: 16 }}><Alert kind="info">{notice}</Alert></div>}
 
       <div className="grid lg:grid-cols-[1fr_1.3fr] gap-5" style={{ alignItems: 'start' }}>
-        <div className="stack" style={{ gap: 16 }}>
+        <div className="stack" style={{ gap: 16, minWidth: 0 }}>
           <section className="card">
             <div className="seg" role="tablist" aria-label="Méthode de saisie" style={{ marginBottom: 16 }}>
               <button type="button" role="tab" aria-selected={tab === 'barcode'} className={cx(tab === 'barcode' && 'on')} onClick={() => setTab('barcode')}><ScanBarcode size={15} style={{ display: 'inline', marginRight: 6, verticalAlign: '-2px' }} />Code-barres</button>
@@ -214,12 +214,13 @@ export default function CosmeticScanPage() {
                   <label className="label" htmlFor="cosmetic-barcode">Code-barres du produit (EAN-13, UPC…)</label>
                   <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
                     <input id="cosmetic-barcode" className="input" inputMode="numeric" autoComplete="off" placeholder="Ex. 3600542451625" value={barcode} onChange={(e) => setBarcode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') analyzeBarcode(); }} />
-                    <button type="button" className="btn btn-secondary btn-icon" onClick={() => setCameraOpen((v) => !v)} aria-label="Scanner avec la caméra" title="Scanner avec la caméra"><Camera size={18} /></button>
+                    <button type="button" className="btn btn-secondary btn-icon" onClick={() => setCameraOpen((v) => !v)} aria-label="Scanner avec la caméra" title="Scanner avec la caméra (code-barres ou QR code)"><Camera size={18} /></button>
                   </div>
                   <div className="hint">La fiche est recherchée dans Open Beauty Facts (base ouverte collaborative). Aucune donnée de votre profil ne lui est transmise.</div>
                 </div>
                 {cameraOpen && (
                   <CameraBarcodeScanner
+                    kind="cosmetic"
                     formats={['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128']}
                     onDetected={(code) => { setCameraOpen(false); setBarcode(code); analyzeBarcode(code); }}
                     onCancel={() => setCameraOpen(false)}
@@ -309,7 +310,7 @@ export default function CosmeticScanPage() {
           </section>
         </div>
 
-        <div className="stack" style={{ gap: 18 }}>
+        <div className="stack" style={{ gap: 18, minWidth: 0 }}>
           {!result || !a ? (
             <section className="card" style={{ textAlign: 'center', padding: '38px 24px' }}>
               <div style={{ width: 64, height: 64, borderRadius: 20, background: 'var(--clay-soft)', display: 'grid', placeItems: 'center', margin: '0 auto 12px' }}><ScanBarcode size={28} color="#a2432c" /></div>
