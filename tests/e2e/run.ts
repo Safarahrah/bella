@@ -829,6 +829,7 @@ async function scenarioAssistant(ctx: Ctx): Promise<void> {
   page.on('request', (r) => {
     if (r.method() === 'POST' && r.url().includes('/api/assistant/messages')) aiRequests += 1;
   });
+  const aiRequestCount = () => aiRequests;
 
   await page.goto(`${ctx.base}/assistant`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#assistant-input', { timeout: 20_000 });
@@ -841,7 +842,7 @@ async function scenarioAssistant(ctx: Ctx): Promise<void> {
   const faqAnswer = page.locator('.chat-bubble.chat-assistant').filter({ hasText: 'Réponse standard BELLA' }).first();
   const faqText = (await faqAnswer.innerText()).trim();
   assert(faqText.length > 80 && /Open Beauty Facts/.test(faqText), `Réponse standard FAQ inattendue : ${faqText}`);
-  assert(aiRequests === 0, `La réponse standard ne doit faire aucun appel à /api/assistant/messages (reçus : ${aiRequests})`);
+  assert(aiRequestCount() === 0, `La réponse standard ne doit faire aucun appel à /api/assistant/messages (reçus : ${aiRequestCount()})`);
   await shot(ctx, page, '16b-assistant-faq-standard');
   await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
   await waitText(page, 'Comment puis-je vous aider aujourd’hui ?', 10_000);
@@ -858,7 +859,7 @@ async function scenarioAssistant(ctx: Ctx): Promise<void> {
   }, undefined, { timeout: 420_000 });
   const unavailable = (await page.locator('.alert-danger').filter({ hasText: /indisponible/i }).count()) > 0;
   if (unavailable) {
-    assert(aiRequests === 1, `Un seul appel IA attendu (reçus : ${aiRequests})`);
+    assert(aiRequestCount() === 1, `Un seul appel IA attendu (reçus : ${aiRequestCount()})`);
     const errText = (await page.locator('.alert-danger').filter({ hasText: /indisponible/i }).first().innerText()).trim();
     assert(/momentanément indisponible|réessayez/i.test(errText), `Message d’indisponibilité inattendu : ${errText}`);
     await shot(ctx, page, '17-assistant-unavailable');
