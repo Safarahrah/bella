@@ -7,6 +7,8 @@ import { checkQuota, recordUsage } from '@/lib/usage';
 import { getProfileOrDefault, toCosmeticProfile } from '@/lib/profile';
 import { analyzeCosmetic, type CosmeticAnalysis } from '@/lib/engine/cosmetic';
 import { analyzeProduct, lookupCosmeticBarcodeOutcome, saveProduct, type ProductCategory } from '@/lib/products';
+import { normalizeBarcode } from '@/lib/obf';
+import { classifyDatabaseTarget } from '@/lib/db-target';
 import { audit } from '@/lib/audit';
 
 export const dynamic = 'force-dynamic';
@@ -48,21 +50,30 @@ export async function POST(req: NextRequest) {
 
     if (body.barcode) {
       inputType = 'barcode';
+      const scannedCode = normalizeBarcode(body.barcode);
+      const dbTarget = classifyDatabaseTarget(process.env.DATABASE_URL);
+      const dbLabel = dbTarget ? (dbTarget.local ? 'locale' : 'distante') : 'inconnue';
+      console.info(`[scan/cosmetic] code-barres="${scannedCode}" recherche: base PostgreSQL ${dbLabel} (produits locaux + cache OBF) puis API Open Beauty Facts`);
       const found = await lookupCosmeticBarcodeOutcome(body.barcode);
       if (found.status === 'not_found') {
+        console.warn(`[scan/cosmetic] code-barres="${scannedCode}" réponse=404 type=produit_introuvable source=${found.obfSource || 'open_beauty_facts'} cache=${found.fromCache ? 'oui' : 'non'} message="${found.message}"`);
         throw new HttpError(404, found.message);
       }
       if (found.status === 'error') {
         // Panne ou limite de débit d'Open Beauty Facts sans fiche locale de repli : erreur explicite, quota non consommé.
+        console.error(`[scan/cosmetic] code-barres="${scannedCode}" réponse=503 type=erreur_source kind=${found.kind} httpStatus=${found.httpStatus ?? 'aucun'} source=${found.obfSource || 'inconnue'} message="${found.message}"`);
         throw new HttpError(503, found.message);
       }
       if (found.status === 'incomplete') {
+        console.warn(`[scan/cosmetic] code-barres="${scannedCode}" réponse=404 type=fiche_obf_sans_inci source=${found.obfSource} cache=${found.fromCache ? 'oui' : 'non'} produit="${found.obf.name}" message="${found.notice}"`);
         throw new HttpError(404, found.notice);
       }
       if (!found.product.inci_text) {
+        console.warn(`[scan/cosmetic] code-barres="${scannedCode}" réponse=404 type=produit_sans_inci produit="${found.product.name}" message="${found.notice || 'absent'}"`);
         throw new HttpError(404, found.notice || 'Produit introuvable dans Open Beauty Facts. Vous pouvez saisir la liste INCI manuellement.');
       }
       const p = found.product;
+      console.info(`[scan/cosmetic] code-barres="${scannedCode}" réponse=201 type=trouve produit="${p.name}" marque="${p.brand}" source=${found.analysisSource} cacheOBF=${found.fromCache ? 'oui' : 'non'} notice="${found.notice}"`);
       productId = p.id !== 'pending' ? p.id : null;
       barcode = p.barcode;
       source = found.analysisSource;
@@ -81,6 +92,7 @@ export async function POST(req: NextRequest) {
       const saved = await saveProduct({ barcode: null, name, brand, category, inciText, source: 'manual' });
       productId = saved.id;
       notice = 'Analyse réalisée à partir de la liste INCI que vous avez fournie.';
+      console.info(`[scan/cosmetic] saisie manuelle INCI réponse=201 produit="${name}" longueurINCI=${inciText.length}`);
     }
 
     const row = await queryOne(

@@ -273,6 +273,18 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   assert(/moteur cosmetic-rules-v1/.test(body1), 'Version du moteur cosmétique absente');
   await shot(ctx, page, '08-cosmetic-barcode');
 
+  // 1b) Code-barres inconnu : 404 explicite « produit introuvable » + replis manuels proposés
+  await page.fill('#cosmetic-barcode', '0000000000000');
+  await page.getByRole('button', { name: /Analyser ce produit/ }).click();
+  await waitText(page, 'Produit introuvable dans Open Beauty Facts', 25_000);
+  const manualBtn = page.getByRole('button', { name: /Saisir la liste INCI à la main/ });
+  await manualBtn.waitFor({ state: 'visible', timeout: 10_000 });
+  const photoBtn = page.getByRole('button', { name: /Photographier la liste des ingrédients/ });
+  assert(await photoBtn.isVisible(), 'Le repli « photographier la liste des ingrédients » doit être proposé');
+  await shot(ctx, page, '08b-cosmetic-introuvable');
+  await manualBtn.click();
+  await page.waitForSelector('#cosmetic-inci', { timeout: 5000 });
+
   // 2) Liste INCI saisie manuellement
   await page.getByRole('tab', { name: /Liste INCI/ }).click();
   // Préfixe « ITEST » : cleanupTestData() supprime ces produits manuels créés par le test.
@@ -453,6 +465,40 @@ const PONYFILL_CAMERA_INIT = `
     return true;
   };
   Object.defineProperty(window, 'BarcodeDetector', { value: undefined, configurable: true, writable: true });
+})();
+`;
+
+// Caméra simulée pour le scan visage : flux canvas réel, caméra avant demandée.
+const FAKE_FACE_CAMERA_INIT = `
+(() => {
+  const fake = { calls: [], streams: [] };
+  Object.defineProperty(window, '__bellaFace', { value: fake, configurable: true });
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: {
+      getUserMedia: async (constraints) => {
+        fake.calls.push(constraints);
+        const canvas = document.createElement('canvas');
+        canvas.width = 640; canvas.height = 480;
+        canvas.setAttribute('data-fake-face-camera', '1');
+        canvas.style.cssText = 'position:fixed;left:-9999px;top:0;width:640px;height:480px';
+        document.body.appendChild(canvas);
+        const ctx = canvas.getContext('2d');
+        const draw = () => { if (ctx) { ctx.fillStyle = '#d8b49a'; ctx.fillRect(0, 0, canvas.width, canvas.height); } };
+        draw();
+        let stream;
+        try { stream = typeof canvas.captureStream === 'function' ? canvas.captureStream(15) : new MediaStream(); } catch { stream = new MediaStream(); }
+        const timer = setInterval(draw, 100);
+        fake.streams.push(stream);
+        for (const track of stream.getVideoTracks()) {
+          const nativeStop = track.stop.bind(track);
+          try { track.stop = () => { clearInterval(timer); try { nativeStop(); } catch {} try { canvas.remove(); } catch {} }; } catch {}
+        }
+        return stream;
+      },
+      enumerateDevices: async () => [],
+    },
+  });
 })();
 `;
 
@@ -725,6 +771,52 @@ async function scenarioFace(ctx: Ctx): Promise<void> {
   await shot(ctx, page, '15-face-noface');
   ctx.notes.push('Visage : blocage sans consentement ; avec consentement, le modèle MediaPipe FaceLandmarker (WASM, CPU) s’est chargé et a analysé une image réelle dans Edge → « Aucun visage détecté » (comportement attendu sur une image sans visage). Aucun scan enregistré.');
   await context.close();
+
+  // c) Caméra avant simulée : la vidéo est montée, reçoit le flux, s'affiche et se ferme proprement
+  {
+    const context = await newContext(ctx.browser);
+    await context.addInitScript({ content: FAKE_FACE_CAMERA_INIT });
+    const page = await context.newPage();
+    const u = await createApiUser('face-camera');
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/scan/face`, { waitUntil: 'domcontentloaded' });
+    const camBtn = page.getByRole('button', { name: /Utiliser la caméra/ });
+    await camBtn.waitFor({ state: 'visible', timeout: 20_000 });
+    await camBtn.click();
+    await page.waitForFunction(() => {
+      const v = document.querySelector('video') as HTMLVideoElement | null;
+      return !!v && !!v.srcObject && v.videoWidth > 0 && v.readyState >= 2;
+    }, undefined, { timeout: 15_000 });
+    const cam = await page.evaluate(() => {
+      const w = (window as unknown as { __bellaFace: { calls: Array<{ video?: { facingMode?: string } }>; streams: MediaStream[] } }).__bellaFace;
+      const v = document.querySelector('video') as HTMLVideoElement;
+      const r = v.getBoundingClientRect();
+      return {
+        facingMode: w.calls[0]?.video?.facingMode,
+        hasStream: v.srcObject instanceof MediaStream,
+        autoPlay: v.autoplay,
+        playsInline: v.playsInline,
+        muted: v.muted,
+        videoWidth: v.videoWidth,
+        height: r.height,
+        trackState: w.streams[0]?.getVideoTracks()[0]?.readyState,
+      };
+    });
+    assert(cam.facingMode === 'user', `Caméra avant attendue (facingMode user), reçu : ${cam.facingMode}`);
+    assert(cam.hasStream, 'La balise <video> doit recevoir le flux via srcObject');
+    assert(cam.autoPlay && cam.playsInline && cam.muted, 'La vidéo doit être autoPlay, playsInline et muted');
+    assert(cam.videoWidth > 0 && cam.height > 100, `Aperçu vidéo invisible (largeur ${cam.videoWidth}, hauteur ${cam.height})`);
+    assert(cam.trackState === 'live', 'Le flux caméra doit être actif pendant l’aperçu');
+    await waitText(page, 'Capturer');
+    await shot(ctx, page, '15b-face-camera-preview');
+    await page.getByRole('button', { name: /Fermer la caméra/ }).click();
+    await page.waitForFunction(() => {
+      const w = (window as unknown as { __bellaFace: { streams: MediaStream[] } }).__bellaFace;
+      return !!w.streams[0] && w.streams[0].getVideoTracks().every((t) => t.readyState === 'ended');
+    }, undefined, { timeout: 10_000 });
+    ctx.notes.push('Visage caméra : caméra avant demandée (facingMode user), <video> autoPlay/playsInline/muted montée avec srcObject et image réelle (640×480), bouton Capturer actif, flux arrêté à la fermeture.');
+    await context.close();
+  }
 }
 
 async function scenarioAssistant(ctx: Ctx): Promise<void> {
@@ -733,17 +825,49 @@ async function scenarioAssistant(ctx: Ctx): Promise<void> {
   const u = await createApiUser('assistant');
   await useSession(context, u.client.cookie);
 
+  let aiRequests = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().includes('/api/assistant/messages')) aiRequests += 1;
+  });
+
   await page.goto(`${ctx.base}/assistant`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#assistant-input', { timeout: 20_000 });
   await waitText(page, 'Comment puis-je vous aider aujourd’hui ?');
   await shot(ctx, page, '16-assistant-empty');
 
+  // Réponse standard immédiate : clic FAQ → réponse affichée sans aucun appel réseau à l'IA
+  await page.getByRole('button', { name: 'Comment scanner un produit ?' }).first().click();
+  await waitText(page, 'Réponse standard BELLA — sans appel à l’IA', 5_000);
+  const faqAnswer = page.locator('.chat-bubble.chat-assistant').filter({ hasText: 'Réponse standard BELLA' }).first();
+  const faqText = (await faqAnswer.innerText()).trim();
+  assert(faqText.length > 80 && /Open Beauty Facts/.test(faqText), `Réponse standard FAQ inattendue : ${faqText}`);
+  assert(aiRequests === 0, `La réponse standard ne doit faire aucun appel à /api/assistant/messages (reçus : ${aiRequests})`);
+  await shot(ctx, page, '16b-assistant-faq-standard');
+  await page.getByRole('button', { name: /Nouvelle conversation/ }).click();
+  await waitText(page, 'Comment puis-je vous aider aujourd’hui ?', 10_000);
+
   const question = 'Bonjour, peux-tu expliquer en deux phrases le rôle de la niacinamide dans ma routine ?';
   await page.fill('#assistant-input', question);
   await page.getByRole('button', { name: 'Envoyer le message' }).click();
-  // Attente de la réponse réelle (Ollama local sur CPU : peut prendre 1 à 3 minutes).
+  // Attente de la réponse réelle OU d'une indisponibilité explicite des fournisseurs (503 affiché).
+  await page.waitForFunction(() => {
+    const bubbles = Array.from(document.querySelectorAll('.chat-bubble.chat-assistant'));
+    const hasAnswer = bubbles.some((el) => !/réfléchit/.test(el.textContent || ''));
+    const hasUnavailable = Array.from(document.querySelectorAll('.alert-danger')).some((el) => /indisponible/i.test(el.textContent || ''));
+    return hasAnswer || hasUnavailable;
+  }, undefined, { timeout: 420_000 });
+  const unavailable = (await page.locator('.alert-danger').filter({ hasText: /indisponible/i }).count()) > 0;
+  if (unavailable) {
+    assert(aiRequests === 1, `Un seul appel IA attendu (reçus : ${aiRequests})`);
+    const errText = (await page.locator('.alert-danger').filter({ hasText: /indisponible/i }).first().innerText()).trim();
+    assert(/momentanément indisponible|réessayez/i.test(errText), `Message d’indisponibilité inattendu : ${errText}`);
+    await shot(ctx, page, '17-assistant-unavailable');
+    ctx.notes.push('Assistant IA : les fournisseurs réels (Gemini/OpenAI) n’ont pas répondu pendant le test ; l’API a renvoyé 503 et l’interface a affiché une indisponibilité explicite (aucune fausse réponse IA). Les réponses standard FAQ, elles, ont répondu immédiatement sans appel IA.');
+    await context.close();
+    return;
+  }
   const answer = page.locator('.chat-bubble.chat-assistant').filter({ hasNotText: 'réfléchit' }).first();
-  await answer.waitFor({ state: 'visible', timeout: 420_000 });
+  await answer.waitFor({ state: 'visible', timeout: 20_000 });
   const answerText = (await answer.innerText()).trim();
   assert(answerText.length > 40, `Réponse assistant trop courte : ${answerText}`);
   const fallback = /Réponse de sécurité prédéfinie/.test(answerText);
