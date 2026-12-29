@@ -33,7 +33,7 @@ export default function SourcesPage() {
       <h2>OCR et codes-barres</h2>
       <ul>
         <li><strong>Tesseract.js</strong> (licence Apache 2.0) pour la reconnaissance de texte des étiquettes INCI, dans le navigateur. Les modèles de langue sont chargés depuis le CDN public tessdata.</li>
-        <li><strong>BarcodeDetector</strong> — API native du navigateur pour lire les codes-barres et les QR codes depuis la caméra (téléphone ou ordinateur) lorsqu’elle est disponible ; la détection reste locale et, sinon, la saisie manuelle du code-barres reste accessible.</li>
+        <li><strong>BarcodeDetector / barcode-detector (ZXing-C++)</strong> — API native du navigateur pour lire les codes-barres et les QR codes depuis la caméra (téléphone ou ordinateur) lorsqu’elle est disponible ; sinon, le paquet open source <em>barcode-detector</em> (moteur ZXing-C++ compilé en WebAssembly, licence Apache 2.0, servi depuis le domaine de BELLA) exécute la détection localement dans le navigateur. Aucune image n’est envoyée ; la saisie manuelle du code-barres reste accessible si la caméra est refusée ou absente.</li>
       </ul>
       <h2>Assistant IA</h2>
       <ul>

@@ -11,29 +11,11 @@ import {
   type ProductScanKind,
   type QrContent,
 } from '@/lib/scanner';
-
-interface DetectedBarcodeLike {
-  rawValue: string;
-  format?: string;
-}
-
-interface BarcodeDetectorLike {
-  detect(source: CanvasImageSource): Promise<DetectedBarcodeLike[]>;
-}
-
-interface BarcodeDetectorCtor {
-  new (options?: { formats?: string[] }): BarcodeDetectorLike;
-  getSupportedFormats?: () => Promise<string[]>;
-}
+import { resolveBarcodeDetector, type BarcodeDetectorCtor, type BarcodeDetectorLike } from '@/lib/scanner-detector';
 
 interface DetectedContent {
   content: Exclude<QrContent, { kind: 'empty' }>;
   format?: string;
-}
-
-function getBarcodeDetector(): BarcodeDetectorCtor | null {
-  const BD = (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-  return typeof BD === 'function' ? BD : null;
 }
 
 /** Ouvre la caméra : caméra arrière sur mobile, webcam par défaut sur ordinateur. */
@@ -86,10 +68,11 @@ function createDetector(BD: BarcodeDetectorCtor, formats: string[]): { detector:
 }
 
 /**
- * Scanner de codes-barres et de QR codes via la caméra et l'API native BarcodeDetector.
- * Un QR code contenant un code produit (numérique ou fiche Open Beauty / Food Facts) est transmis
- * à `onDetected` comme un code-barres ; tout autre QR est affiché (lien ouvrable, copie).
- * Si le navigateur ne fournit pas BarcodeDetector, un message clair invite à la saisie manuelle.
+ * Scanner de codes-barres et de QR codes via la caméra.
+ * Détecteur : API native `BarcodeDetector` si présente, sinon ponyfill `barcode-detector/ponyfill`
+ * (WASM auto-hébergé). Un QR code contenant un code produit (numérique ou fiche Open Beauty / Food Facts)
+ * est transmis à `onDetected` comme un code-barres ; tout autre QR est affiché (lien ouvrable, copie).
+ * Si la caméra est refusée ou absente, un message clair invite à la saisie manuelle.
  */
 export function CameraBarcodeScanner({
   formats,
@@ -115,6 +98,7 @@ export function CameraBarcodeScanner({
   const [cameras, setCameras] = useState<Array<{ deviceId: string; label: string }>>([]);
   const [attempt, setAttempt] = useState(0);
   const [qrSupported, setQrSupported] = useState(true);
+  const [detectorReady, setDetectorReady] = useState(true);
   const formatsKey = formats.join(',');
 
   useEffect(() => {
@@ -136,6 +120,13 @@ export function CameraBarcodeScanner({
         timer = null;
       }
     };
+    // Fermeture de l'onglet / de la fenêtre : on coupe immédiatement la caméra.
+    const handlePageHide = () => {
+      cancelled = true;
+      stopLoop();
+      stopStream();
+    };
+    window.addEventListener('pagehide', handlePageHide);
 
     (async () => {
       setError('');
@@ -143,45 +134,42 @@ export function CameraBarcodeScanner({
       setCopyState('idle');
       setStarting(true);
       setCameras([]);
+      setDetectorReady(true);
 
-      const BD = getBarcodeDetector();
-      if (!BD) {
-        setError('La détection automatique de codes-barres et de QR codes n’est pas disponible dans ce navigateur (API native BarcodeDetector). Saisissez le code à la main : le résultat est identique.');
-        setStarting(false);
-        return;
-      }
       if (!navigator.mediaDevices?.getUserMedia) {
         setError('La caméra n’est pas accessible dans ce contexte (HTTPS requis, ou navigateur sans accès caméra). Saisissez le code à la main.');
         setStarting(false);
         return;
       }
 
-      let supported: string[] | null = null;
-      try {
-        if (typeof BD.getSupportedFormats === 'function') supported = await BD.getSupportedFormats();
-      } catch {
-        supported = null;
-      }
-      const usable = selectDetectorFormats(formatsKey ? formatsKey.split(',') : [], supported);
-      if (usable.length === 0) {
-        setError('Ce navigateur ne prend en charge aucun format de code-barres ni QR code compatible. Saisissez le code à la main.');
-        setStarting(false);
-        return;
-      }
+      // Détecteur : API native si disponible, sinon ponyfill barcode-detector (ZXing WASM auto-hébergé).
+      const resolved = await resolveBarcodeDetector();
+      if (cancelled) return;
 
-      let detector: BarcodeDetectorLike;
-      let qrActive = usable.includes(QR_CODE_FORMAT);
-      try {
-        const created = createDetector(BD, usable);
-        detector = created.detector;
-        qrActive = created.qrActive;
-      } catch {
-        setError('La détection automatique de codes-barres et de QR codes n’est pas disponible dans ce navigateur (API native BarcodeDetector). Saisissez le code à la main : le résultat est identique.');
-        setStarting(false);
-        return;
+      let detector: BarcodeDetectorLike | null = null;
+      let qrActive = false;
+      if (resolved) {
+        let supported: readonly string[] | null = null;
+        try {
+          if (typeof resolved.ctor.getSupportedFormats === 'function') supported = await resolved.ctor.getSupportedFormats();
+        } catch {
+          supported = null;
+        }
+        if (cancelled) return;
+        const usable = selectDetectorFormats(formatsKey ? formatsKey.split(',') : [], supported);
+        if (usable.length > 0) {
+          try {
+            const created = createDetector(resolved.ctor, usable);
+            detector = created.detector;
+            qrActive = created.qrActive;
+          } catch {
+            detector = null;
+          }
+        }
       }
       if (cancelled) return;
       setQrSupported(qrActive);
+      setDetectorReady(detector !== null);
 
       try {
         stream = await requestCameraStream(deviceId);
@@ -222,7 +210,7 @@ export function CameraBarcodeScanner({
         const tick = async () => {
           if (cancelled) return;
           const v = videoRef.current;
-          if (v && v.readyState >= 2 && v.videoWidth > 0) {
+          if (detector && v && v.readyState >= 2 && v.videoWidth > 0) {
             try {
               const codes = await detector.detect(v);
               if (cancelled) return;
@@ -262,6 +250,7 @@ export function CameraBarcodeScanner({
 
     return () => {
       cancelled = true;
+      window.removeEventListener('pagehide', handlePageHide);
       stopLoop();
       stopStream();
     };
@@ -365,9 +354,11 @@ export function CameraBarcodeScanner({
             <div aria-hidden="true" style={{ position: 'absolute', inset: '10% 22%', border: '2px solid #e8c37b', borderRadius: 14, boxShadow: '0 0 0 999px rgba(0,0,0,.28)', pointerEvents: 'none' }} />
           </div>
           <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,.78)', margin: '10px 0 0', display: 'flex', alignItems: 'center', gap: 8, lineHeight: 1.45 }}>
-            {starting ? <Spinner label="Ouverture de la caméra…" /> : qrSupported
-              ? 'Placez le code-barres ou le QR code dans le cadre. La détection est locale et automatique.'
-              : 'Placez le code-barres dans le cadre. La détection est locale et automatique.'}
+            {starting ? <Spinner label="Ouverture de la caméra…" /> : !detectorReady
+              ? 'Détection automatique momentanément indisponible : saisissez le code à la main ou fermez le scanner.'
+              : qrSupported
+                ? 'Placez le code-barres ou le QR code dans le cadre. La détection est locale et automatique.'
+                : 'Placez le code-barres dans le cadre. La détection est locale et automatique.'}
           </p>
         </>
       )}

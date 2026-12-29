@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import sharp from 'sharp';
+import { writeBarcode } from 'zxing-wasm/writer';
 import { startTestServer, type StartedServer } from '../helpers/server';
 import { cleanupTestData, closeDb, dbQuery } from '../helpers/db';
 import { TEST_PASSWORD, TestClient, nextTestIp, profilePayload } from '../helpers/client';
@@ -345,7 +346,7 @@ async function scenarioFood(ctx: Ctx): Promise<void> {
 // qui restitue les codes poussés dans window.__bellaScan.queue, et une caméra factice (MediaStream).
 const FAKE_SCANNER_INIT = `
 (() => {
-  const fake = { queue: [], calls: [], formats: [] };
+  const fake = { queue: [], calls: [], formats: [], streams: [], stopCalls: 0 };
   Object.defineProperty(window, '__bellaScan', { value: fake, configurable: true });
   const makeStream = (requestedId) => {
     const deviceId = requestedId || 'cam-arriere';
@@ -356,9 +357,10 @@ const FAKE_SCANNER_INIT = `
     document.body.appendChild(canvas);
     let stream;
     try { stream = typeof canvas.captureStream === 'function' ? canvas.captureStream(5) : new MediaStream(); } catch { stream = new MediaStream(); }
+    fake.streams.push(stream);
     for (const track of stream.getVideoTracks()) {
       const nativeStop = track.stop.bind(track);
-      try { track.stop = () => { try { nativeStop(); } catch {} canvas.remove(); }; } catch {}
+      try { track.stop = () => { fake.stopCalls += 1; try { nativeStop(); } catch {} canvas.remove(); }; } catch {}
       try { track.getSettings = () => ({ deviceId, facingMode: deviceId === 'cam-avant' ? 'user' : 'environment', width: 640, height: 480 }); } catch {}
     }
     return stream;
@@ -400,11 +402,68 @@ const FAKE_SCANNER_INIT = `
 })();
 `;
 
+// Caméra simulée SANS BarcodeDetector natif : le composant doit basculer sur le ponyfill
+// barcode-detector/ponyfill (ZXing WASM). Le canvas simulé reçoit une vraie image de QR code.
+const PONYFILL_CAMERA_INIT = `
+(() => {
+  const fake = { calls: [], streams: [], stopCalls: 0 };
+  Object.defineProperty(window, '__bellaScan', { value: fake, configurable: true });
+  const makeStream = (requestedId) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640; canvas.height = 480;
+    canvas.setAttribute('data-fake-camera', '1');
+    canvas.style.cssText = 'position:fixed;left:-9999px;top:0;width:640px;height:480px';
+    document.body.appendChild(canvas);
+    const ctx = canvas.getContext('2d');
+    if (ctx) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 640, 480); }
+    let stream;
+    try { stream = typeof canvas.captureStream === 'function' ? canvas.captureStream(15) : new MediaStream(); } catch { stream = new MediaStream(); }
+    fake.streams.push(stream);
+    for (const track of stream.getVideoTracks()) {
+      const nativeStop = track.stop.bind(track);
+      try { track.stop = () => { fake.stopCalls += 1; try { nativeStop(); } catch {} try { canvas.remove(); } catch {} }; } catch {}
+      try { track.getSettings = () => ({ deviceId: requestedId || 'cam-arriere', facingMode: 'environment', width: 640, height: 480 }); } catch {}
+    }
+    return stream;
+  };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: {
+      getUserMedia: async (constraints) => {
+        const v = constraints && constraints.video;
+        const reqId = v && typeof v === 'object' && v.deviceId ? (v.deviceId.exact || v.deviceId.ideal || '') : '';
+        const facing = v && typeof v === 'object' && v.facingMode ? (v.facingMode.ideal || v.facingMode) : null;
+        fake.calls.push({ deviceId: reqId, facingMode: facing });
+        return makeStream(reqId);
+      },
+      enumerateDevices: async () => [{ kind: 'videoinput', deviceId: 'cam-arriere', label: 'Caméra arrière', groupId: 'a' }],
+    },
+  });
+  fake.drawImageOnCamera = async (dataUrl) => {
+    const canvas = document.querySelector('canvas[data-fake-camera]');
+    if (!canvas) return false;
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = dataUrl; });
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const size = 420;
+    ctx.drawImage(img, (canvas.width - size) / 2, (canvas.height - size) / 2, size, size);
+    return true;
+  };
+  Object.defineProperty(window, 'BarcodeDetector', { value: undefined, configurable: true, writable: true });
+})();
+`;
+
 type FakeScanWindow = {
   __bellaScan: {
     queue: Array<{ rawValue: string; format?: string }>;
     calls: Array<{ deviceId: string; facingMode: string | null }>;
     formats: string[];
+    streams: MediaStream[];
+    stopCalls: number;
+    drawImageOnCamera?: (dataUrl: string) => Promise<boolean>;
   };
 };
 
@@ -412,6 +471,26 @@ async function pushFakeScan(page: Page, payload: { rawValue: string; format?: st
   await page.evaluate((p) => {
     (window as unknown as FakeScanWindow).__bellaScan.queue.push(p);
   }, payload);
+}
+
+async function scanState(page: Page) {
+  return page.evaluate(() => {
+    const w = (window as unknown as FakeScanWindow).__bellaScan;
+    return {
+      calls: w.calls,
+      formats: w.formats,
+      stopCalls: w.stopCalls,
+      streamCount: w.streams.length,
+      allEnded: w.streams.length > 0 && w.streams.every((s) => s.getTracks().length > 0 && s.getTracks().every((t) => t.readyState === 'ended')),
+      liveCount: w.streams.reduce((n, s) => n + s.getTracks().filter((t) => t.readyState === 'live').length, 0),
+    };
+  });
+}
+
+async function makeQrPngDataUrl(text: string): Promise<string> {
+  const written = await writeBarcode(text, { format: 'QRCode' as never, scale: 12 });
+  const buf = Buffer.from(await (written.image as Blob).arrayBuffer());
+  return `data:image/png;base64,${buf.toString('base64')}`;
 }
 
 async function scenarioScanner(ctx: Ctx): Promise<void> {
@@ -431,7 +510,9 @@ async function scenarioScanner(ctx: Ctx): Promise<void> {
       const w = (window as unknown as FakeScanWindow).__bellaScan;
       return { calls: w.calls, formats: w.formats };
     });
-    assert(state.formats.includes('qr_code') && state.formats.includes('ean_13'), 'Formats BarcodeDetector attendus : ean_13 + qr_code');
+    for (const f of ['qr_code', 'ean_13', 'ean_8', 'code_128', 'upc_a']) {
+      assert(state.formats.includes(f), `Format BarcodeDetector attendu : ${f} (reçu : ${state.formats.join(',')})`);
+    }
     assert(state.calls[0]?.facingMode === 'environment', 'La caméra arrière doit être préférée (facingMode environment)');
 
     await pushFakeScan(page, { rawValue: 'https://exemple.fr/promo?utm=qr', format: 'qr_code' });
@@ -459,22 +540,108 @@ async function scenarioScanner(ctx: Ctx): Promise<void> {
     await context.close();
   }
 
-  // b) Desktop sans API native BarcodeDetector → repli explicite et saisie manuelle intacte
+  // b) Desktop sans API native → ponyfill barcode-detector/ponyfill (WASM auto-hébergé) : vrai QR décodé,
+  //    pas de message d'indisponibilité, flux caméra arrêté à la fermeture du scanner et sur pagehide.
   {
     const context = await newContext(ctx.browser);
-    await context.addInitScript({ content: 'Object.defineProperty(window, "BarcodeDetector", { value: undefined, configurable: true, writable: true });' });
+    await context.addInitScript({ content: PONYFILL_CAMERA_INIT });
     const page = await context.newPage();
-    const u = await createApiUser('scanner-fallback');
+    const wasmResponses: Array<{ url: string; status: number }> = [];
+    const thirdParty: string[] = [];
+    page.on('response', (r) => {
+      const url = r.url();
+      if (/zxing_reader.*\.wasm/.test(url)) wasmResponses.push({ url, status: r.status() });
+      if (/jsdelivr|unpkg/.test(url)) thirdParty.push(url);
+    });
+    const u = await createApiUser('scanner-ponyfill');
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/scan/food`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('input[aria-label="Code-barres alimentaire"]', { timeout: 15_000 });
+    const nativeDetector = await page.evaluate(() => typeof (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector);
+    assert(nativeDetector === 'undefined', 'Le scénario doit exercer le ponyfill (window.BarcodeDetector absent)');
+
+    await page.getByRole('button', { name: 'Scanner avec la caméra' }).click();
+    await waitText(page, /Placez le code-barres ou le QR code/, 15_000);
+    assert(!/n’est pas disponible dans ce navigateur/i.test(await page.locator('body').innerText()), 'L’ancien message de blocage BarcodeDetector ne doit plus s’afficher');
+    await page.waitForFunction(() => {
+      const w = (window as unknown as FakeScanWindow).__bellaScan;
+      return w.streams.length > 0 && w.streams[0].getTracks().some((t) => t.readyState === 'live');
+    }, undefined, { timeout: 10_000 });
+
+    // Le WASM du ponyfill doit être chargé depuis notre propre origine (aucun CDN tiers).
+    const wasmDeadline = Date.now() + 15_000;
+    while (wasmResponses.length === 0 && Date.now() < wasmDeadline) await page.waitForTimeout(200);
+    assert(wasmResponses.length > 0, 'Le WASM du ponyfill (zxing_reader) n’a pas été chargé');
+    assert(wasmResponses.every((r) => r.status === 200 && r.url.startsWith(ctx.base)), `WASM ponyfill attendu depuis ${ctx.base} en 200 : ${JSON.stringify(wasmResponses)}`);
+    assert(!wasmResponses.some((r) => /jsdelivr|unpkg/.test(r.url)) && thirdParty.length === 0, `Aucun appel CDN attendu : ${JSON.stringify(thirdParty)}`);
+
+    // Vrai QR code dessiné sur la caméra simulée → décodage réel par le ponyfill.
+    const qrUrl = 'https://exemple.fr/qr-ponyfill?x=1';
+    const drawn = await page.evaluate(async (dataUrl) => {
+      const w = (window as unknown as FakeScanWindow).__bellaScan;
+      return w.drawImageOnCamera ? w.drawImageOnCamera(dataUrl) : false;
+    }, await makeQrPngDataUrl(qrUrl));
+    assert(drawn, 'Impossible de dessiner le QR code sur la caméra simulée');
+    await waitText(page, 'QR code détecté', 25_000);
+    const link = page.getByRole('link', { name: /Ouvrir le lien/ });
+    assert((await link.getAttribute('href')) === qrUrl, 'Le QR code réel doit être décodé par le ponyfill');
+    await shot(ctx, page, '12d-scanner-ponyfill-desktop');
+    let st = await scanState(page);
+    assert(st.allEnded && st.liveCount === 0, `Flux caméra non arrêté après détection : ${JSON.stringify(st)}`);
+
+    // « Scanner à nouveau » puis fermeture du scanner (bouton X) → le nouveau flux doit être arrêté.
+    await page.getByRole('button', { name: /Scanner à nouveau/ }).click();
+    await waitText(page, /Placez le code-barres ou le QR code/, 10_000);
+    await page.waitForFunction(() => {
+      const w = (window as unknown as FakeScanWindow).__bellaScan;
+      const last = w.streams[w.streams.length - 1];
+      return w.streams.length >= 2 && !!last && last.getTracks().some((t) => t.readyState === 'live');
+    }, undefined, { timeout: 10_000 });
+    const beforeClose = await scanState(page);
+    await page.getByRole('button', { name: 'Fermer le scanner' }).click();
+    await page.waitForFunction(() => !document.querySelector('video[aria-label*="Aperçu caméra"]'), undefined, { timeout: 5_000 });
+    st = await scanState(page);
+    assert(st.allEnded && st.liveCount === 0, `Flux caméra toujours actif après fermeture du scanner : ${JSON.stringify(st)}`);
+    assert(st.stopCalls > beforeClose.stopCalls && st.streamCount === beforeClose.streamCount, 'track.stop() doit être appelé à la fermeture du scanner');
+
+    // Fermeture de la fenêtre/onglet (pagehide) → le flux caméra doit aussi être arrêté.
+    await page.getByRole('button', { name: 'Scanner avec la caméra' }).click();
+    await waitText(page, /Placez le code-barres ou le QR code/, 10_000);
+    await page.waitForFunction(() => {
+      const w = (window as unknown as FakeScanWindow).__bellaScan;
+      const last = w.streams[w.streams.length - 1];
+      return w.streams.length >= 3 && !!last && last.getTracks().some((t) => t.readyState === 'live');
+    }, undefined, { timeout: 10_000 });
+    const beforeHide = await scanState(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    st = await scanState(page);
+    assert(st.allEnded && st.liveCount === 0 && st.stopCalls > beforeHide.stopCalls, `Flux caméra non arrêté sur pagehide : ${JSON.stringify(st)}`);
+    ctx.notes.push('Scanner desktop sans API native : ponyfill barcode-detector/ponyfill (WASM 200 depuis l’origine, aucun CDN), QR réel décodé, aucun message de blocage, flux arrêté après détection, à la fermeture du scanner et sur pagehide.');
+    await context.close();
+  }
+
+  // c) Caméra refusée ou absente → saisie manuelle en secours, sans message d'indisponibilité BarcodeDetector
+  for (const camCase of [
+    { name: 'refusee', errName: 'NotAllowedError', message: /Accès à la caméra refusé/, shot: '12f-scanner-camera-refusee' },
+    { name: 'absente', errName: 'NotFoundError', message: /Aucune caméra utilisable/, shot: '12g-scanner-camera-absente' },
+  ]) {
+    const context = await newContext(ctx.browser);
+    await context.addInitScript({
+      content: `Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => { throw new DOMException('caméra indisponible', '${camCase.errName}'); }, enumerateDevices: async () => [] } });`,
+    });
+    const page = await context.newPage();
+    const u = await createApiUser(`scanner-cam-${camCase.name}`);
     await useSession(context, u.client.cookie);
     await page.goto(`${ctx.base}/scan/food`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('input[aria-label="Code-barres alimentaire"]', { timeout: 15_000 });
     await page.getByRole('button', { name: 'Scanner avec la caméra' }).click();
-    await waitText(page, /n’est pas disponible dans ce navigateur/i, 10_000);
+    await waitText(page, camCase.message, 15_000);
     const input = page.getByLabel('Code-barres alimentaire');
     await input.fill('3017620422003');
-    assert((await input.inputValue()) === '3017620422003', 'Saisie manuelle indisponible après repli');
-    await shot(ctx, page, '12d-scanner-repli-desktop');
-    ctx.notes.push('Scanner desktop sans BarcodeDetector : message de repli clair, saisie manuelle intacte, aucune analyse déclenchée.');
+    assert((await input.inputValue()) === '3017620422003', 'La saisie manuelle doit rester disponible en secours');
+    assert(!/n’est pas disponible dans ce navigateur/i.test(await page.locator('body').innerText()), 'Aucun message d’indisponibilité BarcodeDetector attendu');
+    await shot(ctx, page, camCase.shot);
+    ctx.notes.push(`Caméra ${camCase.name === 'refusee' ? 'refusée' : 'absente'} : message explicite, saisie manuelle intacte.`);
     await context.close();
   }
 

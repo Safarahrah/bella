@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   QR_CODE_FORMAT,
+  REQUIRED_SCANNER_FORMATS,
   classifyQrContent,
   extractBarcodeFromQr,
   isValidProductCode,
@@ -85,10 +86,19 @@ describe('scanner — contenu QR et formats BarcodeDetector', () => {
   });
 
   it('ajoute qr_code aux formats demandés et filtre sur les formats pris en charge', () => {
-    expect(selectDetectorFormats(['ean_13', 'upc_a'], null)).toEqual(['ean_13', 'upc_a', 'qr_code']);
-    expect(selectDetectorFormats(['ean_13', 'qr_code'], [])).toEqual(['ean_13', 'qr_code']);
+    expect(selectDetectorFormats(['ean_13', 'upc_a'], null)).toEqual(['ean_13', 'upc_a', 'qr_code', 'ean_8', 'code_128']);
+    expect(selectDetectorFormats(['ean_13', 'qr_code'], [])).toEqual(['ean_13', 'qr_code', 'ean_8', 'code_128', 'upc_a']);
     expect(selectDetectorFormats(['ean_13', 'code_128'], ['ean_13', 'qr_code'])).toEqual(['ean_13', 'qr_code']);
     expect(selectDetectorFormats(['ean_13'], ['ean_13'])).toEqual(['ean_13']);
-    expect(selectDetectorFormats(['code_39'], ['ean_13'])).toEqual([]);
+    expect(selectDetectorFormats(['code_39'], ['ean_13'])).toEqual(['ean_13']);
+    expect(selectDetectorFormats(['code_39'], ['aztec'])).toEqual([]);
+  });
+
+  it('demande toujours les cinq formats indispensables quand le détecteur les prend en charge', () => {
+    const available = ['aztec', 'qr_code', 'ean_13', 'ean_8', 'upc_e', 'upc_a', 'code_128', 'code_39'];
+    const selected = selectDetectorFormats(['ean_13'], available);
+    expect(selected).toEqual(['ean_13', 'qr_code', 'ean_8', 'code_128', 'upc_a']);
+    expect(selected).toEqual(expect.arrayContaining([...REQUIRED_SCANNER_FORMATS]));
+    for (const f of ['qr_code', 'ean_13', 'ean_8', 'code_128', 'upc_a']) expect(selected).toContain(f);
   });
 });
