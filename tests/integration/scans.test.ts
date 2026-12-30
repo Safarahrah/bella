@@ -20,7 +20,7 @@ const SEED_BHA_BARCODE = '0787734079020';
 
 afterAll(async () => {
   await dbQuery(`DELETE FROM users WHERE email ILIKE '%integration.bella.test'`);
-  await dbQuery(`DELETE FROM products WHERE barcode IS NULL AND name LIKE 'ITEST %'`);
+  await dbQuery(`DELETE FROM products WHERE name LIKE 'ITEST %' OR barcode LIKE 'ITEST%'`);
 });
 
 describe('scan cosmétique (INCI + code-barres)', () => {
@@ -129,6 +129,45 @@ describe('scan cosmétique (INCI + code-barres)', () => {
     // Un scan en échec ne consomme pas de quota.
     const otherAfterErrors = await other.client.get('/api/auth/me');
     expect(otherAfterErrors.data.usage.cosmetic_scan.used).toBe(1);
+  });
+
+  it('produit absent : enregistre la liste INCI vérifiée sous le code-barres scanné puis la retrouve au scan suivant', async () => {
+    const u = await registerUserWithProfile('cosm-missing');
+    const code = 'ITESTABSENT001';
+    const nom = uniqueProductName('Produit vérifié');
+    const inci = 'Aqua, Glycerin, Niacinamide, Ceramide NP, Panthenol, Phenoxyethanol, Mica';
+
+    // Liste INCI confirmée par l'utilisateur + code-barres scanné absent d'OBF : pas d'appel OBF, sauvegarde locale.
+    const saved = await u.client.post('/api/scan/cosmetic', {
+      barcode: code,
+      inciText: inci,
+      productName: nom,
+      brand: 'BELLA Test',
+      category: 'treatment',
+    });
+    expect(saved.status).toBe(201);
+    expect(saved.data.scan.input_type).toBe('inci');
+    expect(saved.data.scan.barcode).toBe(code);
+    expect(saved.data.scan.product_id).toBeTruthy();
+    expect(saved.data.scan.product_snapshot.barcode).toBe(code);
+    expect(saved.data.notice).toMatch(new RegExp(`enregistrée.*catalogue.*${code}`));
+
+    const [prod] = await dbQuery<{ barcode: string; name: string; source: string; data_status: string; inci_text: string }>(
+      'SELECT barcode, name, source, data_status, inci_text FROM products WHERE barcode = $1',
+      [code],
+    );
+    expect(prod.barcode).toBe(code);
+    expect(prod.name).toBe(nom);
+    expect(prod.source).toBe('manual');
+    expect(prod.data_status).toBe('manual');
+    expect(prod.inci_text).toBe(inci);
+
+    // Scan suivant du même code-barres : trouvé dans le catalogue local (aucun appel OBF nécessaire).
+    const rescan = await u.client.post('/api/scan/cosmetic', { barcode: code });
+    expect(rescan.status).toBe(201);
+    expect(rescan.data.notice).toMatch(/catalogue local/i);
+    expect(rescan.data.scan.product_snapshot.name).toBe(nom);
+    expect(rescan.data.scan.product_snapshot.inciText).toBe(inci);
   });
 });
 

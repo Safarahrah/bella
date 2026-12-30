@@ -273,8 +273,8 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   assert(/moteur cosmetic-rules-v1/.test(body1), 'Version du moteur cosmétique absente');
   await shot(ctx, page, '08-cosmetic-barcode');
 
-  // 1b) Code-barres inconnu : 404 explicite « produit introuvable » + replis manuels proposés
-  await page.fill('#cosmetic-barcode', '0000000000000');
+  // 1b) Code-barres absent d'Open Beauty Facts (3660005099675) : 404 explicite + photo/INCI manuelle
+  await page.fill('#cosmetic-barcode', '3660005099675');
   await page.getByRole('button', { name: /Analyser ce produit/ }).click();
   await waitText(page, 'Produit introuvable dans Open Beauty Facts', 25_000);
   const manualBtn = page.getByRole('button', { name: /Saisir la liste INCI à la main/ });
@@ -284,19 +284,27 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   await shot(ctx, page, '08b-cosmetic-introuvable');
   await manualBtn.click();
   await page.waitForSelector('#cosmetic-inci', { timeout: 5000 });
+  await waitText(page, '3660005099675', 5_000);
 
-  // 2) Liste INCI saisie manuellement
+  // 2) Produit absent : liste INCI vérifiée par l'utilisateur, puis enregistrée dans le catalogue sous le code-barres scanné
   await page.getByRole('tab', { name: /Liste INCI/ }).click();
   // Préfixe « ITEST » : cleanupTestData() supprime ces produits manuels créés par le test.
   await page.fill('#cosmetic-name', 'ITEST Sérum E2E');
   await page.fill('#cosmetic-brand', 'BELLA E2E');
   await page.selectOption('#cosmetic-category', 'treatment');
   await page.fill('#cosmetic-inci', 'Aqua, Glycerin, Niacinamide, Ceramide NP, Panthenol, Phenoxyethanol, Mica');
-  await page.getByRole('button', { name: /Analyser cette formule/ }).click();
+  await page.getByRole('button', { name: /Vérifier et enregistrer ce produit/ }).click();
   await page.locator('h2', { hasText: /ITEST Sérum E2E/ }).first().waitFor({ state: 'visible', timeout: 25_000 });
   const body2 = await page.locator('body').innerText();
   assert(/Reconnaissance 86 %/.test(body2), 'Reconnaissance attendue à 86 % (6 ingrédients sur 7)');
   assert(/Niacinamide/.test(body2) && /Atout/.test(body2), 'Niacinamide doit apparaître comme atout');
+  assert(/enregistrée dans votre catalogue sous le code-barres 3660005099675/.test(body2), 'Le produit absent doit être enregistré sous le code-barres scanné');
+  const [savedProd] = await dbQuery<{ barcode: string | null; source: string; data_status: string }>(
+    'SELECT barcode, source, data_status FROM products WHERE name = $1 ORDER BY created_at DESC LIMIT 1',
+    ['ITEST Sérum E2E'],
+  );
+  assert(savedProd?.barcode === '3660005099675', `Code-barres enregistré attendu 3660005099675, reçu : ${savedProd?.barcode}`);
+  assert(savedProd?.source === 'manual' && savedProd?.data_status === 'manual', 'La fiche vérifiée doit être enregistrée comme fiche manuelle prioritaire');
   // Les ingrédients non reconnus sont listés dans un bloc repliable : on l'ouvre pour vérifier.
   const unknownSummary = page.locator('details summary', { hasText: /non reconnu/ }).first();
   await unknownSummary.waitFor({ state: 'visible', timeout: 10_000 });

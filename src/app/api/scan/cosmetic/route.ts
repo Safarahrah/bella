@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     let notice: string | undefined;
     let inciText = body.inciText || '';
 
-    if (body.barcode) {
+    if (body.barcode && !body.inciText) {
       inputType = 'barcode';
       const scannedCode = normalizeBarcode(body.barcode);
       const dbTarget = classifyDatabaseTarget(process.env.DATABASE_URL);
@@ -85,14 +85,19 @@ export async function POST(req: NextRequest) {
       const category = (body.category || 'other') as ProductCategory;
       const name = body.productName || 'Produit saisi manuellement';
       const brand = body.brand || '';
+      // Produit absent d'Open Beauty Facts : après photo/OCR et vérification par l'utilisateur,
+      // la liste INCI est enregistrée dans le catalogue local sous le code-barres scanné.
+      const verifiedBarcode = body.barcode ? normalizeBarcode(body.barcode) : null;
       analysis = analyzeCosmetic(inciText, cp, { category, productName: name, brand });
-      snapshot = { barcode: null, name, brand, category, inciText, source: 'manual' };
+      snapshot = { barcode: verifiedBarcode, name, brand, category, inciText, source: 'manual' };
       source = 'manual';
-      // Enregistre dans le catalogue local (sans code-barres) pour réutilisation.
-      const saved = await saveProduct({ barcode: null, name, brand, category, inciText, source: 'manual' });
+      barcode = verifiedBarcode;
+      const saved = await saveProduct({ barcode: verifiedBarcode, name, brand, category, inciText, source: 'manual' });
       productId = saved.id;
-      notice = 'Analyse réalisée à partir de la liste INCI que vous avez fournie.';
-      console.info(`[scan/cosmetic] saisie manuelle INCI réponse=201 produit="${name}" longueurINCI=${inciText.length}`);
+      notice = verifiedBarcode
+        ? `Liste INCI vérifiée et enregistrée dans votre catalogue sous le code-barres ${verifiedBarcode} (fiche manuelle prioritaire sur Open Beauty Facts).`
+        : 'Analyse réalisée à partir de la liste INCI que vous avez fournie.';
+      console.info(`[scan/cosmetic] saisie manuelle INCI réponse=201 produit="${name}" codeBarres="${verifiedBarcode ?? ''}" longueurINCI=${inciText.length}`);
     }
 
     const row = await queryOne(

@@ -14,7 +14,15 @@ import {
 } from './product-mapping';
 
 export const OBF_DEFAULT_BASE_URL = 'https://world.openbeautyfacts.org';
-export const OBF_USER_AGENT = 'BELLAApp/1.0 (local development; contact: dev@bella.local)';
+/**
+ * En-tête User-Agent demandé par Open Beauty Facts : nom de l'application + contact.
+ * Le contact réel de l'instance se configure via OBF_CONTACT (ou l'en-tête complet via OBF_USER_AGENT).
+ */
+export function buildObfUserAgent(contact?: string): string {
+  const c = (contact || process.env.OBF_CONTACT || 'dev@bella.local').trim();
+  return `BELLA/1.0 (contact: ${c})`;
+}
+export const OBF_USER_AGENT = buildObfUserAgent();
 export const OBF_FALLBACK_NAME = 'Produit sans nom (Open Beauty Facts)';
 export const OBF_LICENSE_NOTE =
   'Données Open Beauty Facts sous licence ODbL 1.0 : attribution obligatoire et partage à l’identique des bases dérivées.';
@@ -339,7 +347,7 @@ export const pgObfCacheStore: ObfCacheStore = {
         last_error: string | null;
       }>(
         `SELECT cache_key, kind, query, status, http_status, payload, fetched_at, expires_at, last_error
-           FROM obf_cache WHERE cache_key = $1 AND expires_at > $2`,
+           FROM obf_cache WHERE cache_key = $1 AND expires_at > $2 AND status <> 'error'`,
         [cacheKey, now.toISOString()],
       );
       if (!row) return null;
@@ -428,20 +436,12 @@ export interface ObfClientOptions {
   timeoutMs?: number;
   productTtlMs?: number;
   missTtlMs?: number;
-  errorTtlMs?: number;
   searchTtlMs?: number;
+  userAgent?: string;
 }
 
 function normalizeBase(url: string): string {
   return url.replace(/\/+$/, '');
-}
-
-function errorPayloadKind(payload: unknown): ObfErrorKind {
-  if (payload && typeof payload === 'object' && 'errorKind' in payload) {
-    const k = (payload as { errorKind?: unknown }).errorKind;
-    if (k === 'rate_limited' || k === 'http' || k === 'network' || k === 'invalid_json' || k === 'timeout' || k === 'invalid_code') return k;
-  }
-  return 'http';
 }
 
 function classifyError(e: unknown): { kind: ObfErrorKind; httpStatus: number | null } {
@@ -473,8 +473,8 @@ export class ObfClient {
   readonly timeoutMs: number;
   readonly productTtlMs: number;
   readonly missTtlMs: number;
-  readonly errorTtlMs: number;
   readonly searchTtlMs: number;
+  readonly userAgent: string;
 
   constructor(opts: ObfClientOptions = {}) {
     this.baseUrl = normalizeBase(opts.baseUrl ?? (process.env.OBF_BASE_URL || OBF_DEFAULT_BASE_URL));
@@ -484,8 +484,8 @@ export class ObfClient {
     this.timeoutMs = opts.timeoutMs ?? Number(process.env.OBF_TIMEOUT_MS || 12000);
     this.productTtlMs = opts.productTtlMs ?? 7 * 86400_000;
     this.missTtlMs = opts.missTtlMs ?? 24 * 3600_000;
-    this.errorTtlMs = opts.errorTtlMs ?? 10 * 60_000;
     this.searchTtlMs = opts.searchTtlMs ?? 24 * 3600_000;
+    this.userAgent = opts.userAgent ?? (process.env.OBF_USER_AGENT?.trim() || buildObfUserAgent());
   }
 
   private async cacheGet(key: string): Promise<ObfCacheEntry | null> {
@@ -504,7 +504,8 @@ export class ObfClient {
     }
   }
 
-  private fromProductCache(entry: ObfCacheEntry, code: string): ObfLookupResult {
+  /** Retourne la fiche en cache uniquement pour un succès ou une absence ; une erreur n'est jamais servie depuis le cache. */
+  private fromProductCache(entry: ObfCacheEntry, code: string): ObfLookupResult | null {
     if (entry.status === 'hit') {
       const raw = entry.payload && typeof entry.payload === 'object' ? (entry.payload as { product?: ObfProductRaw }).product : null;
       if (raw) {
@@ -517,6 +518,7 @@ export class ObfClient {
           expiresAt: entry.expiresAt,
         };
       }
+      return null;
     }
     if (entry.status === 'miss') {
       return {
@@ -528,16 +530,8 @@ export class ObfClient {
         expiresAt: entry.expiresAt,
       };
     }
-    const kind = errorPayloadKind(entry.payload);
-    return {
-      status: 'error',
-      code,
-      source: 'cache',
-      errorKind: kind,
-      httpStatus: entry.httpStatus,
-      message: `${friendlyObfError(kind, entry.httpStatus)} (erreur récente mise en cache${entry.lastError ? ` : ${entry.lastError.slice(0, 120)}` : ''})`,
-      cached: true,
-    };
+    // Entrée d'erreur (ancien format ou écrite par une version précédente) : ignorée, on interroge à nouveau l'API.
+    return null;
   }
 
   /** Recherche un produit par code-barres : cache d'abord, puis API v2 Open Beauty Facts. */
@@ -548,13 +542,16 @@ export class ObfClient {
     }
     const key = productCacheKey(code);
     const cached = await this.cacheGet(key);
-    if (cached) return this.fromProductCache(cached, code);
+    if (cached) {
+      const hit = this.fromProductCache(cached, code);
+      if (hit) return hit;
+    }
 
     const now = this.now();
     const url = `${this.baseUrl}/api/v2/product/${encodeURIComponent(code)}.json?fields=${encodeURIComponent(OBF_PRODUCT_FIELDS)}`;
     try {
       const res = await this.fetchImpl(url, {
-        headers: { 'User-Agent': OBF_USER_AGENT, Accept: 'application/json' },
+        headers: { 'User-Agent': this.userAgent, Accept: 'application/json' },
         signal: AbortSignal.timeout(this.timeoutMs),
         cache: 'no-store',
       });
@@ -562,9 +559,9 @@ export class ObfClient {
         const ra = retryAfterMs(res);
         throw new ObfHttpError('rate_limited', 429, `OBF HTTP 429${ra ? ` (Retry-After ${Math.round(ra / 1000)}s)` : ''}`);
       }
-      let data: { status?: number; product?: ObfProductRaw } | null = null;
+      let data: unknown = null;
       try {
-        data = (await res.json()) as { status?: number; product?: ObfProductRaw };
+        data = await res.json();
       } catch {
         data = null;
       }
@@ -588,11 +585,19 @@ export class ObfClient {
         }
         throw new ObfHttpError('invalid_json', res.status, 'JSON invalide');
       }
-      if (data.status !== 1 && !res.ok && res.status !== 404) {
+      if (typeof data !== 'object' || Array.isArray(data)) {
+        throw new ObfHttpError('invalid_json', res.status, 'JSON invalide');
+      }
+      const payload = data as { status?: unknown; product?: ObfProductRaw };
+      if (!res.ok && res.status !== 404) {
         throw new ObfHttpError('http', res.status, `OBF HTTP ${res.status}`);
       }
-      if (data && data.status === 1 && data.product) {
-        const mapped = mapObfProduct(data.product, code);
+      // Un produit n'est considéré trouvé que si l'API répond explicitement status === 1 avec sa fiche.
+      if (res.ok && payload.status === 1) {
+        if (!payload.product || typeof payload.product !== 'object') {
+          throw new ObfHttpError('invalid_json', res.status, 'Réponse Open Beauty Facts incohérente (status 1 sans produit)');
+        }
+        const mapped = mapObfProduct(payload.product, code);
         const expiresAt = new Date(now.getTime() + this.productTtlMs).toISOString();
         await this.cacheSet({
           cacheKey: key,
@@ -600,7 +605,7 @@ export class ObfClient {
           query: code,
           status: 'hit',
           httpStatus: res.status,
-          payload: { product: data.product },
+          payload: { product: payload.product },
           fetchedAt: now.toISOString(),
           expiresAt,
           lastError: null,
@@ -630,18 +635,9 @@ export class ObfClient {
     } catch (e) {
       const { kind, httpStatus } = classifyError(e);
       const message = friendlyObfError(kind, httpStatus);
-      const ttl = kind === 'rate_limited' && e instanceof ObfHttpError ? Math.max(this.errorTtlMs, retryAfterMsFromMessage(e.message) ?? 0) : this.errorTtlMs;
-      await this.cacheSet({
-        cacheKey: key,
-        kind: 'product',
-        query: code,
-        status: 'error',
-        httpStatus,
-        payload: { errorKind: kind },
-        fetchedAt: now.toISOString(),
-        expiresAt: new Date(now.getTime() + ttl).toISOString(),
-        lastError: e instanceof Error ? e.message.slice(0, 300) : 'erreur inconnue',
-      });
+      // Aucune erreur (réseau, timeout, HTTP, JSON, limite de débit) n'est mise en cache :
+      // la requête suivante doit pouvoir retenter l'API. Le quota/limite est géré par l'appelant.
+      console.warn(`[obf] échec lookup ${code}: kind=${kind} httpStatus=${httpStatus ?? 'aucun'} message=${e instanceof Error ? e.message.slice(0, 160) : 'erreur inconnue'}`);
       return { status: 'error', code, source: 'open_beauty_facts', errorKind: kind, httpStatus, message, cached: false };
     }
   }
@@ -657,7 +653,7 @@ export class ObfClient {
     const { cacheKey, queryText, page, pageSize } = searchCacheKey(params);
     const cached = await this.cacheGet(cacheKey);
     const notice = 'Résultats Open Beauty Facts (base collaborative, ODbL) non importés dans le catalogue local. Vérifiez la fiche avant de l’ajouter.';
-    if (cached) {
+    if (cached && cached.status !== 'error') {
       if (cached.status === 'hit') {
         const payload = (cached.payload || {}) as { count?: number; products?: unknown };
         const mapped = mapObfSearchProducts(payload.products, 24);
@@ -676,8 +672,6 @@ export class ObfClient {
       if (cached.status === 'miss') {
         return { status: 'ok', products: [], total: 0, page, pageSize, source: 'cache', fetchedAt: cached.fetchedAt, expiresAt: cached.expiresAt, notice: 'Aucun résultat Open Beauty Facts pour cette recherche (réponse mise en cache).' };
       }
-      const kind = errorPayloadKind(cached.payload);
-      return { status: 'error', errorKind: kind, httpStatus: cached.httpStatus, message: friendlyObfError(kind, cached.httpStatus), source: 'cache', cached: true };
     }
 
     const now = this.now();
@@ -693,11 +687,14 @@ export class ObfClient {
     const url = `${this.baseUrl}/cgi/search.pl?${qs.toString()}`;
     try {
       const res = await this.fetchImpl(url, {
-        headers: { 'User-Agent': OBF_USER_AGENT, Accept: 'application/json' },
+        headers: { 'User-Agent': this.userAgent, Accept: 'application/json' },
         signal: AbortSignal.timeout(this.timeoutMs),
         cache: 'no-store',
       });
-      if (res.status === 429) throw new ObfHttpError('rate_limited', 429, 'OBF HTTP 429');
+      if (res.status === 429) {
+        const ra = retryAfterMs(res);
+        throw new ObfHttpError('rate_limited', 429, `OBF HTTP 429${ra ? ` (Retry-After ${Math.round(ra / 1000)}s)` : ''}`);
+      }
       if (!res.ok) throw new ObfHttpError('http', res.status, `OBF HTTP ${res.status}`);
       let data: ObfSearchResponseRaw;
       try {
@@ -732,26 +729,11 @@ export class ObfClient {
       };
     } catch (e) {
       const { kind, httpStatus } = classifyError(e);
-      await this.cacheSet({
-        cacheKey,
-        kind: 'search',
-        query: queryText || `category:${category}`,
-        status: 'error',
-        httpStatus,
-        payload: { errorKind: kind },
-        fetchedAt: now.toISOString(),
-        expiresAt: new Date(now.getTime() + this.errorTtlMs).toISOString(),
-        lastError: e instanceof Error ? e.message.slice(0, 300) : 'erreur inconnue',
-      });
+      // Une erreur de recherche n'est jamais mise en cache : nouvel essai possible à la requête suivante.
+      console.warn(`[obf] échec recherche: kind=${kind} httpStatus=${httpStatus ?? 'aucun'} message=${e instanceof Error ? e.message.slice(0, 160) : 'erreur inconnue'}`);
       return { status: 'error', errorKind: kind, httpStatus, message: friendlyObfError(kind, httpStatus), source: 'open_beauty_facts', cached: false };
     }
   }
-}
-
-function retryAfterMsFromMessage(message: string): number | null {
-  const m = /Retry-After (\d+)s/.exec(message);
-  if (!m) return null;
-  return Math.min(Number(m[1]) * 1000, 30 * 60 * 1000);
 }
 
 export function getObfClient(overrides: ObfClientOptions = {}): ObfClient {

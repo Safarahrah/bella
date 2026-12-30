@@ -337,14 +337,16 @@ describe('import Open Beauty Facts contrôlé (cache, doublons, protection manue
     expect(fb.data.feedback.product_id).toBe(id);
   });
 
-  it('gère une erreur OBF mise en cache (429) sans rien importer, et un produit absent (404)', async () => {
+  it('ignore une entrée d’erreur OBF en cache (jamais servie), sans rien importer, et gère un produit absent (404)', async () => {
     const u = await registerUserWithProfile('obf-errors');
     const errCode = 'ITESTERROR429';
     createdCodes.push(errCode);
     await seedObfCache(errCode, { status: 'error', errorKind: 'rate_limited', httpStatus: 429, ttlMs: 600_000 });
     const err = await u.client.post('/api/products/lookup', { barcode: errCode });
-    expect(err.status).toBe(503);
-    expect(err.data.error).toMatch(/limite temporairement|Open Beauty Facts/i);
+    // L'erreur en cache est ignorée : l'API réelle est réinterrogée pour ce code inconnu.
+    // Résultat attendu : 404 (absent) ou 503 si OBF est réellement indisponible, jamais le message « limite temporairement » du cache.
+    expect([404, 503]).toContain(err.status);
+    if (err.status === 503) expect(err.data.error).not.toMatch(/limite temporairement/i);
     const none = await dbQuery<{ n: number }>('SELECT count(*)::int AS n FROM products WHERE barcode = $1', [errCode]);
     expect(none[0].n).toBe(0);
 

@@ -209,7 +209,7 @@ describe('ObfClient — cache et gestion des erreurs', () => {
     expect(calls).toBe(1);
   });
 
-  it('gère HTTP 429 : erreur rate_limited mise en cache, aucun appel suivant', async () => {
+  it('gère HTTP 429 : erreur rate_limited NON mise en cache, nouvel essai possible', async () => {
     let calls = 0;
     const fetchImpl = (async () => {
       calls += 1;
@@ -222,39 +222,102 @@ describe('ObfClient — cache et gestion des erreurs', () => {
       expect(first.errorKind).toBe('rate_limited');
       expect(first.httpStatus).toBe(429);
       expect(first.message).toMatch(/limite temporairement/i);
+      expect(first.source).toBe('open_beauty_facts');
+      expect(first.cached).toBe(false);
     }
-    expect(cache.map.get('product:3017620422003')?.status).toBe('error');
+    expect(cache.map.get('product:3017620422003')).toBeUndefined();
     const second = await obf.lookupProduct('3017620422003');
     expect(second.status).toBe('error');
     if (second.status === 'error') {
-      expect(second.source).toBe('cache');
-      expect(second.cached).toBe(true);
+      expect(second.source).toBe('open_beauty_facts');
+      expect(second.cached).toBe(false);
     }
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
   });
 
-  it('gère timeout, erreur réseau, JSON invalide et HTTP 5xx', async () => {
+  it('gère timeout, erreur réseau, JSON invalide et HTTP 5xx sans les mettre en cache', async () => {
     const timeout = (async () => {
       const e = new Error('The operation was aborted due to timeout');
       e.name = 'TimeoutError';
       throw e;
     }) as unknown as typeof fetch;
-    const t = await client(timeout).obf.lookupProduct('3000000000001');
+    const tc = client(timeout);
+    const t = await tc.obf.lookupProduct('3000000000001');
     expect(t.status === 'error' && t.errorKind === 'timeout').toBe(true);
+    expect(t.status === 'error' && t.cached === false).toBe(true);
+    expect(tc.cache.map.size).toBe(0);
 
     const offline = (async () => {
       throw new TypeError('fetch failed');
     }) as unknown as typeof fetch;
-    const n = await client(offline).obf.lookupProduct('3000000000002');
+    const nc = client(offline);
+    const n = await nc.obf.lookupProduct('3000000000002');
     expect(n.status === 'error' && n.errorKind === 'network').toBe(true);
+    expect(nc.cache.map.size).toBe(0);
 
     const badJson = (async () => new Response('{pas du json', { status: 200 })) as unknown as typeof fetch;
-    const j = await client(badJson).obf.lookupProduct('3000000000003');
+    const jc = client(badJson);
+    const j = await jc.obf.lookupProduct('3000000000003');
     expect(j.status === 'error' && j.errorKind === 'invalid_json').toBe(true);
+    expect(jc.cache.map.size).toBe(0);
 
     const http503 = (async () => new Response('Service unavailable', { status: 503 })) as unknown as typeof fetch;
-    const h = await client(http503).obf.lookupProduct('3000000000004');
+    const hc = client(http503);
+    const h = await hc.obf.lookupProduct('3000000000004');
     expect(h.status === 'error' && h.errorKind === 'http' && h.httpStatus === 503).toBe(true);
+    expect(hc.cache.map.size).toBe(0);
+  });
+
+  it('ignore une entrée d’erreur déjà présente dans le cache et retente l’API', async () => {
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return jsonResponse({ status: 1, product: RAW }, 200);
+    }) as unknown as typeof fetch;
+    const cache = memoryCache();
+    cache.map.set('product:3017620422003', {
+      cacheKey: 'product:3017620422003', kind: 'product', query: '3017620422003', status: 'error', httpStatus: 503,
+      payload: { errorKind: 'http' }, fetchedAt: NOW.toISOString(), expiresAt: new Date(NOW.getTime() + 600_000).toISOString(), lastError: 'ancienne erreur',
+    });
+    const obf = new ObfClient({ fetchImpl, cache, now: () => NOW, timeoutMs: 50, baseUrl: 'https://obf.test' });
+    const res = await obf.lookupProduct('3017620422003');
+    expect(res.status).toBe('found');
+    if (res.status === 'found') expect(res.source).toBe('open_beauty_facts');
+    expect(calls).toBe(1);
+    expect(cache.map.get('product:3017620422003')?.status).toBe('hit');
+  });
+
+  it('envoie le User-Agent (application + contact), garde le code-barres en texte et n’accepte que status === 1', async () => {
+    const seen: Array<{ url: string; ua: string | null }> = [];
+    let reply: unknown = { status: 1, product: { ...RAW, code: '0036000053775' } };
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      seen.push({ url, ua: headers.get('User-Agent') });
+      return jsonResponse(reply, 200);
+    }) as unknown as typeof fetch;
+    const obf = new ObfClient({ fetchImpl, cache: memoryCache(), now: () => NOW, timeoutMs: 50, baseUrl: 'https://obf.test', userAgent: 'BELLA/1.0 (contact: privacy@example.org)' });
+
+    // Code-barres à zéro initial conservé tel quel dans l'URL et dans le produit mappé.
+    const found = await obf.lookupProduct('0036000053775');
+    expect(found.status).toBe('found');
+    if (found.status === 'found') {
+      expect(found.code).toBe('0036000053775');
+      expect(found.product.code).toBe('0036000053775');
+    }
+    expect(seen[0].url).toContain('/api/v2/product/0036000053775.json');
+    expect(seen[0].ua).toBe('BELLA/1.0 (contact: privacy@example.org)');
+    expect(seen[0].ua).toMatch(/^BELLA\/.+contact:/);
+
+    // status 0 avec un product présent : ce n'est PAS un produit trouvé.
+    reply = { status: 0, product: RAW };
+    const zero = await obf.lookupProduct('0036000053776');
+    expect(zero.status).toBe('not_found');
+
+    // status 1 sans fiche produit : erreur de réponse, jamais « trouvé ».
+    reply = { status: 1 };
+    const incoherent = await obf.lookupProduct('0036000053777');
+    expect(incoherent.status).toBe('error');
+    if (incoherent.status === 'error') expect(incoherent.errorKind).toBe('invalid_json');
   });
 
   it('refuse un code-barres invalide sans appel réseau', async () => {
@@ -270,7 +333,7 @@ describe('ObfClient — cache et gestion des erreurs', () => {
     expect(calls).toBe(0);
   });
 
-  it('recherche texte : résultats priorisés, cache de 24 h, absence et erreur en cache', async () => {
+  it('recherche texte : résultats priorisés, cache de 24 h, absence en cache mais jamais les erreurs', async () => {
     let calls = 0;
     const fetchImpl = (async (url: string) => {
       calls += 1;
@@ -306,8 +369,8 @@ describe('ObfClient — cache et gestion des erreurs', () => {
     const err = await obf.searchProducts({ q: 'boom' });
     expect(err.status === 'error' && err.errorKind === 'http').toBe(true);
     const err2 = await obf.searchProducts({ q: 'boom' });
-    expect(err2.status === 'error' && err2.source === 'cache' && err2.cached === true).toBe(true);
-    expect(calls).toBe(3);
+    expect(err2.status === 'error' && err2.source === 'open_beauty_facts' && err2.cached === false).toBe(true);
+    expect(calls).toBe(4);
   });
 });
 
