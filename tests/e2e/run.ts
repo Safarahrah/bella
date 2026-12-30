@@ -877,6 +877,76 @@ async function scenarioFace(ctx: Ctx): Promise<void> {
   ctx.notes.push('Visage : blocage sans consentement ; avec consentement, le modèle MediaPipe FaceLandmarker (WASM, CPU) s’est chargé et a analysé une image réelle dans Edge → « Aucun visage détecté » (comportement attendu sur une image sans visage). Aucun scan enregistré.');
   await context.close();
 
+  // b2) Visage réel : analyse MediaPipe, plan de routine personnalisé, enregistrement unique puis remplacement atomique
+  {
+    const context = await newContext(ctx.browser);
+    const page = await context.newPage();
+    const u = await createApiUser('face-save', { concerns: ['acne', 'redness'], pregnancy: false });
+    await useSession(context, u.client.cookie);
+    await page.goto(`${ctx.base}/scan/face`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: /Importer une photo/ }).waitFor({ state: 'visible', timeout: 20_000 });
+
+    const portrait1 = path.resolve('public/images/bella-portrait-1.jpg');
+    const portrait2 = path.resolve('public/images/bella-portrait-2.jpg');
+    await page.locator('input[type=file]').setInputFiles(portrait1);
+    const saveBtn2 = page.getByRole('button', { name: /Enregistrer ce scan/ });
+    await saveBtn2.waitFor({ state: 'visible', timeout: 120_000 });
+    await waitText(page, 'Votre plan de routine personnalisé', 15_000);
+    await waitText(page, 'Bilan peau pris en compte', 15_000);
+    const planBody = await page.locator('body').innerText();
+    for (const expected of [
+      'Votre plan de routine personnalisé',
+      'Matin',
+      'Soir',
+      'Chaque semaine',
+      'Ingrédients à privilégier',
+      'Ingrédients et gestes à éviter',
+      'Suivi à 4–8 semaines',
+      'Quand consulter un dermatologue',
+      'ne pose pas de diagnostic',
+      'SPF 30',
+    ]) {
+      assert(planBody.includes(expected), `Plan de routine : « ${expected} » attendu`);
+    }
+    assert(/Bilan peau pris en compte : Peau mixte/.test(planBody), 'Le bilan peau (peau mixte) doit être repris dans le plan');
+    await shot(ctx, page, '15c-face-routine-plan');
+
+    await saveBtn2.click();
+    await waitText(page, 'Scan enregistré et chiffré', 30_000);
+    const list1 = await u.client.get('/api/scan/face');
+    assert(list1.data.scans.length === 1, 'Un seul scan attendu après le premier enregistrement');
+    const scan1 = list1.data.scans[0];
+    assert(!!scan1.image_file_id && !!scan1.thumbUrl, 'Fichiers du scan attendus');
+    const dbCount1 = await dbQuery<{ n: number }>('SELECT count(*)::int AS n FROM face_scans WHERE user_id = $1', [u.user.id]);
+    assert(dbCount1[0].n === 1, `1 ligne face_scans attendue, reçu ${dbCount1[0].n}`);
+    const file1 = await u.client.getBinary(scan1.imageUrl);
+    assert(file1.status === 200, `Image du scan téléchargeable (statut ${file1.status})`);
+    assert(file1.buffer[0] === 0xff && file1.buffer[1] === 0xd8, 'Le fichier déchiffré doit être un JPEG');
+
+    // Deuxième photo : le nouvel enregistrement remplace l'ancien (une seule ligne, ancienne image supprimée après succès).
+    await page.locator('input[type=file]').setInputFiles(portrait2);
+    await saveBtn2.waitFor({ state: 'visible', timeout: 120_000 });
+    await waitText(page, 'Votre plan de routine personnalisé', 15_000);
+    await saveBtn2.click();
+    await waitText(page, 'Scan enregistré et chiffré', 30_000);
+    const list2 = await u.client.get('/api/scan/face');
+    assert(list2.data.scans.length === 1, 'Toujours un seul scan après remplacement');
+    const scan2 = list2.data.scans[0];
+    assert(scan2.image_file_id !== scan1.image_file_id, 'La nouvelle image doit remplacer l’ancienne');
+    assert(scan2.id === scan1.id, 'La ligne face_scans est mise à jour (contrainte unique user_id)');
+    const dbCount2 = await dbQuery<{ n: number }>('SELECT count(*)::int AS n FROM face_scans WHERE user_id = $1', [u.user.id]);
+    assert(dbCount2[0].n === 1, `1 seule ligne face_scans après remplacement, reçu ${dbCount2[0].n}`);
+    const oldFile = await u.client.getBinary(scan1.imageUrl);
+    assert(oldFile.status === 404, `Ancienne image supprimée après remplacement (statut ${oldFile.status})`);
+    const newFile = await u.client.getBinary(scan2.imageUrl);
+    assert(newFile.status === 200, `Nouvelle image téléchargeable (statut ${newFile.status})`);
+    const me = await u.client.get('/api/auth/me');
+    assert(me.data.usage.face_scan.used === 1, `Quota inchangé après remplacement (reçu ${me.data.usage.face_scan.used})`);
+    await shot(ctx, page, '15d-face-scan-replaced');
+    ctx.notes.push('Visage réel (portrait) : MediaPipe a détecté le visage, le plan de routine personnalisé (matin, soir, hebdomadaire, ingrédients, suivi 4–8 semaines, dermatologue) s’est affiché avec le bilan peau ; enregistrement → 1 ligne face_scans ; 2e enregistrement → remplacement sur la même ligne, ancienne image 404, nouvelle image 200, quota inchangé.');
+    await context.close();
+  }
+
   // c) Caméra avant simulée : la vidéo est montée, reçoit le flux, s'affiche et se ferme proprement
   {
     const context = await newContext(ctx.browser);

@@ -45,7 +45,7 @@ Alternative développement : `npm run dev`.
 | `AUTH_SECRET` | Secret d'authentification (≥ 32 caractères) | aléatoire généré par `setup` ; sert aussi à signer le cookie d'état OAuth (HMAC-SHA256) et à hacher les IP |
 | `GOOGLE_CLIENT_ID` | Identifiant client OAuth 2.0 « Application Web » | vide par défaut ; à créer dans Google Cloud Console. Laisser vide (ou un placeholder) désactive Google proprement |
 | `GOOGLE_CLIENT_SECRET` | Secret client OAuth 2.0 Google | vide par défaut ; **strictement serveur**, ne jamais préfixer `NEXT_PUBLIC_` ni committer |
-| `DATA_ENCRYPTION_KEY` | Clé AES-256-GCM (32 octets hex) | aléatoire généré par `setup` ; **ne pas perdre** : sans elle, les photos chiffrées sont irrécupérables |
+| `DATA_ENCRYPTION_KEY` | Clé AES-256-GCM (32 octets hex) | aléatoire généré par `setup` ; **ne pas perdre** : sans elle, les photos chiffrées sont irrécupérables. Recommandée en production. Si elle est absente ou invalide, BELLA dérive une clé de secours de `AUTH_SECRET` (HKDF-SHA256) pour que les scans visage fonctionnent ; le déchiffrement essaie ensuite la clé dédiée puis la clé dérivée. Sans aucune des deux, l'enregistrement répond 503 (`encryption_not_configured`) |
 | `CRON_SECRET` | Jeton Bearer du cron | aléatoire généré par `setup` |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Compte admin créé par le seed | à changer avant toute exposition |
 | `AI_PROVIDER` | `auto` (défaut) \| `ollama` \| `gemini` \| `openai` | `auto` essaie Ollama puis Gemini puis OpenAI |
@@ -71,6 +71,7 @@ Variables lues par le harnais de test : `TEST_BASE_URL` (réutiliser un serveur 
 - Conteneur `bella-db` défini dans `docker-compose.yml` (PostgreSQL 16, volume persistant).
 - Migrations : `npm run db:migrate` (idempotent, table `schema_migrations`). La migration `002_open_beauty_facts.sql` est strictement additive : colonnes de provenance/statut sur `products` (19 produits seed passés en `data_status='partial'`), tables `obf_cache`, `obf_sync_runs`, `routine_products`, `product_feedback`. Elle a été appliquée sur la base locale `bella` (port 5433) après autorisation ; aucune migration destructive ni aucune donnée supprimée.
 - Migration `003_google_oauth.sql` (strictement additive et idempotente, appliquée sur la base locale après autorisation explicite) : table `oauth_accounts` (liaison `user_id` → `users(id)` `ON DELETE CASCADE`, `provider='google'`, `provider_account_id`, `email`, `email_verified`, `name`, `avatar_url`, horodatages ; contraintes uniques `(provider, provider_account_id)` et `(user_id, provider)`). Aucun jeton d'accès ou de rafraîchissement Google n'est stocké. Un compte créé uniquement via Google porte le marqueur `users.password_hash = '!google-oauth'` (jamais un hash valide : `verifyPassword` le refuse toujours). La migration doit être appliquée (`npm run db:migrate`) sur toute base cible avant d'activer la connexion Google.
+- Migration `004_face_scans_single_scan.sql` (appliquée en local puis sur Neon avant déploiement du code correspondant) : ajoute `files.enc_data bytea` (octets chiffrés des photos stockés en base, compatible avec le système de fichiers éphémère de Vercel ; la lecture retombe sur le disque pour d'anciens fichiers), déduplique d'éventuelles lignes `face_scans` par `user_id` (conserve la plus récente) et pose la contrainte unique `face_scans_user_id_unique (user_id)` utilisée par l'upsert `ON CONFLICT (user_id)` du scan visage. **À appliquer avant de déployer** : sans la contrainte, l'enregistrement d'un scan échoue.
 - Seed : `npm run db:seed` (idempotent, ne supprime rien).
 - Open Beauty Facts : aucune clé API n'est requise ; l'API publique est soumise à des limites de débit (HTTP 429) gérées par le cache `obf_cache` et le respect de `Retry-After`. En cas d'indisponibilité, BELLA se replie sur le catalogue local sans bloquer les scans.
 - Obligations ODbL : conserver l'attribution « Open Beauty Facts » et l'URL source (déjà fait par BELLA), et partager à l'identique toute base dérivée redistribuée. Voir `/legal/sources`.
@@ -80,7 +81,7 @@ Variables lues par le harnais de test : `TEST_BASE_URL` (réutiliser un serveur 
   docker exec bella-db pg_dump -U bella -d bella -F c -f /tmp/bella.dump
   docker cp bella-db:/tmp/bella.dump ./backup-bella.dump
   ```
-- Sauvegarder ensemble la base **et** `data/uploads/` **et** la valeur de `DATA_ENCRYPTION_KEY` : les fichiers chiffrés sont inutilisables sans la clé, et les métadonnées (IV/tag) sont en base.
+- Sauvegarder ensemble la base **et** la valeur de `DATA_ENCRYPTION_KEY` (et `AUTH_SECRET` si des fichiers ont été chiffrés avec la clé dérivée) : les photos chiffrées des nouveaux scans sont stockées dans `files.enc_data` avec leurs métadonnées (IV/tag) et sont inutilisables sans la clé. `data/uploads/` ne contient plus que d'éventuels fichiers hérités d'avant la migration `004`.
 
 ## 4. Checklist avant mise en production
 
@@ -107,6 +108,8 @@ Variables lues par le harnais de test : `TEST_BASE_URL` (réutiliser un serveur 
 
 ### Connexion Google OAuth 2.0
 - [ ] Appliquer la migration `003_google_oauth.sql` (`npm run db:migrate`) sur la base cible.
+- [ ] Appliquer la migration `004_face_scans_single_scan.sql` (`npm run db:migrate`) sur la base cible **avant** de déployer le code qui utilise `files.enc_data` et l'upsert `ON CONFLICT (user_id)`.
+- [ ] Vérifier `GET /api/health` → `checks.encryptionAvailable === true` (idéalement `encryptionKeySource: "dedicated"` avec `DATA_ENCRYPTION_KEY` ; `"auth-secret"` = clé dérivée de `AUTH_SECRET`, `encryptionAvailable` reste vrai).
 - [ ] Créer un client OAuth 2.0 « Application Web » dans Google Cloud Console (voir §6) et déclarer **exactement** les URI de redirection autorisés : `http://localhost:3000/api/auth/google/callback` (local) et `https://<domaine-vercel>/api/auth/google/callback` (production). Pas de slash final, pas de paramètre.
 - [ ] Renseigner `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `AUTH_URL` (et `APP_URL`) sur Vercel ; `AUTH_SECRET` identique ou distinct de la valeur locale (≥ 32 caractères, jamais commité).
 - [ ] Vérifier `GET /api/health` → `checks.googleOAuthConfigured === true` et `checks.authSecretConfigured === true`.
@@ -178,7 +181,7 @@ CRON_SECRET=<secret aléatoire>
 | `AUTH_SECRET` | Secret fort (≥ 32 caractères, ex. `openssl rand -base64 48` ; peut être la même valeur que `.env.local` ou une valeur distincte) | Production |
 | `GOOGLE_CLIENT_ID` | Client ID créé au §6.1 | Production |
 | `GOOGLE_CLIENT_SECRET` | Client Secret créé au §6.1 | Production |
-| `DATA_ENCRYPTION_KEY` | 32 octets hexadécimaux (peut différer du local ; **ne pas perdre**) | Production |
+| `DATA_ENCRYPTION_KEY` | 32 octets hexadécimaux (peut différer du local ; **ne pas perdre**). Si absente, une clé est dérivée de `AUTH_SECRET` (HKDF) : les scans fonctionnent quand même, mais définir une clé dédiée est recommandé pour ne pas dépendre de `AUTH_SECRET` | Production |
 | `CRON_SECRET` | Secret aléatoire pour `/api/cron/notifications` | Production |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Compte admin de production (mot de passe fort) | Production |
 | `AI_PROVIDER` (`auto`), `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Optionnel : Ollama n'est pas joignable depuis Vercel ; utiliser `gemini`/`openai` avec clé ou laisser `auto` sans fournisseur (503 propre) | Production |
@@ -225,15 +228,15 @@ Constat (27/12/2026) : sur le déploiement Vercel `bella-blue-one.vercel.app`, l
    Remove-Item Env:DATABASE_URL, Env:ALLOW_REMOTE_MIGRATE
    ```
 
-   Garde-fou (`scripts/migrate.ts` + `src/lib/db-target.ts`) : n'affiche que le type de cible (jamais l'URL, l'hôte ni un identifiant) ; refuse une cible distante sans `ALLOW_REMOTE_MIGRATE=1` ; refuse `ALLOW_REMOTE_MIGRATE=1` si la cible effective est locale (`127.0.0.1`/`localhost`) ; refuse si `DATABASE_URL` ne provient pas de l'environnement (dotenv ne remplace jamais une variable existante, contrôle explicite) ou si SSL n'est pas demandé. Sortie attendue : `[migrate] cible distante (hors réseau local), SSL demandé, URL issue de l'environnement — OK`, puis `+ 001_init.sql appliquée`, `+ 002_open_beauty_facts.sql appliquée`, `+ 003_google_oauth.sql appliquée`, `Migrations terminées.`
+   Garde-fou (`scripts/migrate.ts` + `src/lib/db-target.ts`) : n'affiche que le type de cible (jamais l'URL, l'hôte ni un identifiant) ; refuse une cible distante sans `ALLOW_REMOTE_MIGRATE=1` ; refuse `ALLOW_REMOTE_MIGRATE=1` si la cible effective est locale (`127.0.0.1`/`localhost`) ; refuse si `DATABASE_URL` ne provient pas de l'environnement (dotenv ne remplace jamais une variable existante, contrôle explicite) ou si SSL n'est pas demandé. Sortie attendue : `[migrate] cible distante (hors réseau local), SSL demandé, URL issue de l'environnement — OK`, puis `+ 001_init.sql appliquée`, `+ 002_open_beauty_facts.sql appliquée`, `+ 003_google_oauth.sql appliquée`, `+ 004_face_scans_single_scan.sql appliquée`, `Migrations terminées.`
 4. **Redéployer** après ajout de `DATABASE_URL` : une variable ajoutée dans Vercel ne s'applique pas au déploiement existant (push sur `main` ou bouton *Redeploy*).
-5. **Vérifier** : `GET https://<domaine-vercel>/api/health` → `200`, `checks.database: true`, `googleOAuthConfigured: true`, `authSecretConfigured: true`, puis un vrai parcours « Continuer avec Google » (nouveau compte → `/profile?bienvenue=1`, déconnexion, reconnexion).
+5. **Vérifier** : `GET https://<domaine-vercel>/api/health` → `200`, `checks.database: true`, `googleOAuthConfigured: true`, `authSecretConfigured: true`, `encryptionAvailable: true`, puis un vrai parcours « Continuer avec Google » (nouveau compte → `/profile?bienvenue=1`, déconnexion, reconnexion) et un enregistrement de scan visage (1 ligne dans `face_scans`, photo lisible via `/api/files/<id>`).
 6. **SSL et pooling** : `pg@8.23.1` avec `Pool` (max 10 par instance) ; l'URL Neon contient `sslmode=require` (traité comme `verify-full` par `pg`) ; si une URL distante n'a ni `sslmode` ni `ssl`, `src/lib/db.ts` active TLS avec vérification du certificat (`buildPoolConfig`). `pool.on('error')` journalise seulement le message (sans URL).
 7. **Ne pas lancer `npm run db:seed` sur la base Neon** : le seed actuel crée `demo@bella.local` avec le mot de passe public `DemoBELLA!2026` et un admin dont le mot de passe vient de `ADMIN_PASSWORD` (par défaut la valeur documentée du `.env.local` local). Après migrations seules, la connexion Google fonctionne (compte, abonnement Découverte, session, audit) mais le catalogue, les ingrédients et le compte admin restent à initialiser avec un seed de production dédié (sans compte démo, mot de passe admin fort fourni par l'environnement).
 
 ## 7. Limites connues en exploitation
 
-- Stockage local non répliqué par défaut ; pas de KMS.
+- Les photos de scan visage sont chiffrées en base (`files.enc_data`), sans KMS ni rotation automatisée des clés. `data/uploads/` n'est plus utilisé que pour d'éventuels anciens fichiers.
 - Rate limiting en mémoire et confiance à `X-Forwarded-For` (à traiter avant exposition publique).
 - Pas de rotation automatisée de `DATA_ENCRYPTION_KEY`.
 - Les tests E2E nécessitent un navigateur Chromium/Edge installé (`E2E_BROWSER_PATH`).

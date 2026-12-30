@@ -9,6 +9,7 @@ import {
   deleteUserUploads,
   encryptBuffer,
   encryptString,
+  encryptionKeySource,
   hashIp,
   hashPassword,
   randomToken,
@@ -78,12 +79,53 @@ describe('AES-256-GCM (fichiers)', () => {
     }
   });
 
-  it('refuse une clé absente ou mal formée', () => {
+  it('refuse une clé absente ou mal formée quand aucun repli n’est disponible', () => {
+    const prevKey = process.env.DATA_ENCRYPTION_KEY;
+    const prevSecret = process.env.AUTH_SECRET;
     process.env.DATA_ENCRYPTION_KEY = 'trop-court';
+    delete process.env.AUTH_SECRET;
     try {
+      expect(encryptionKeySource()).toBe('none');
       expect(() => encryptBuffer(Buffer.from('x'), 'aad')).toThrow(/DATA_ENCRYPTION_KEY/);
+      expect(() => encryptBuffer(Buffer.from('x'), 'aad')).toThrow(/AUTH_SECRET/);
     } finally {
-      process.env.DATA_ENCRYPTION_KEY = TEST_KEY;
+      process.env.DATA_ENCRYPTION_KEY = prevKey;
+      if (prevSecret === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = prevSecret;
+    }
+  });
+
+  it('replie sur une clé dérivée de AUTH_SECRET si DATA_ENCRYPTION_KEY est absente', () => {
+    const prevKey = process.env.DATA_ENCRYPTION_KEY;
+    const prevSecret = process.env.AUTH_SECRET;
+    process.env.DATA_ENCRYPTION_KEY = 'trop-court';
+    process.env.AUTH_SECRET = 'secret-de-test-suffisamment-long-pour-hkdf';
+    try {
+      expect(encryptionKeySource()).toBe('auth-secret');
+      const enc = encryptBuffer(Buffer.from('photo'), 'user-1:file-1');
+      expect(encryptionKeySource()).toBe('auth-secret');
+      expect(decryptBuffer({ enc_iv: enc.iv, enc_tag: enc.tag }, enc.data, 'user-1:file-1').toString()).toBe('photo');
+    } finally {
+      process.env.DATA_ENCRYPTION_KEY = prevKey;
+      if (prevSecret === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = prevSecret;
+    }
+  });
+
+  it('déchiffre un fichier chiffré avec la clé dérivée même après ajout de DATA_ENCRYPTION_KEY', () => {
+    const prevKey = process.env.DATA_ENCRYPTION_KEY;
+    const prevSecret = process.env.AUTH_SECRET;
+    process.env.DATA_ENCRYPTION_KEY = 'trop-court';
+    process.env.AUTH_SECRET = 'secret-de-test-suffisamment-long-pour-hkdf';
+    const enc = encryptBuffer(Buffer.from('ancien-scan'), 'aad-repli');
+    process.env.DATA_ENCRYPTION_KEY = TEST_KEY;
+    try {
+      expect(encryptionKeySource()).toBe('dedicated');
+      expect(decryptBuffer({ enc_iv: enc.iv, enc_tag: enc.tag }, enc.data, 'aad-repli').toString()).toBe('ancien-scan');
+    } finally {
+      process.env.DATA_ENCRYPTION_KEY = prevKey;
+      if (prevSecret === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = prevSecret;
     }
   });
 });

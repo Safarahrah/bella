@@ -3,6 +3,7 @@ import { queryOne } from '@/lib/db';
 import { aiStatus } from '@/lib/ai';
 import { billingStatus } from '@/lib/stripe';
 import { isGoogleOAuthConfigured } from '@/lib/google-oauth';
+import { encryptionKeySource } from '@/lib/crypto';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,13 +17,16 @@ export async function GET() {
   }
   const ai = aiStatus();
   const billing = billingStatus();
+  const keySource = encryptionKeySource();
   return json(
     {
       status: db === 'up' ? 'ok' : 'degraded',
       time: new Date().toISOString(),
       checks: {
         database: db === 'up',
-        encryptionKeyConfigured: /^[0-9a-fA-F]{64}$/.test(process.env.DATA_ENCRYPTION_KEY || ''),
+        encryptionKeyConfigured: keySource === 'dedicated',
+        encryptionKeySource: keySource,
+        encryptionAvailable: keySource !== 'none',
         authSecretConfigured: (process.env.AUTH_SECRET || '').length >= 32,
         googleOAuthConfigured: isGoogleOAuthConfigured(),
         ai: { configured: ai.configured, provider: ai.provider, available: ai.available },

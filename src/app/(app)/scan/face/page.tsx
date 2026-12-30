@@ -9,9 +9,11 @@ import { api, errMsg, formatDateFR } from '@/lib/client';
 import { Alert, Disclaimer, EmptyState, LoadingBlock, PageHeader, ScoreRing, Spinner } from '@/components/ui';
 import { DISCLAIMER_SCAN } from '@/lib/constants';
 import { ScanPortrait } from '@/components/ScanPortrait';
+import { RoutinePlan } from '@/components/RoutinePlan';
 import {
   analyzeFaceImage, canvasToJpegDataUrl, loadImageFile, type FaceAnalysisResult,
 } from '@/lib/face/analyzer';
+import { buildRoutinePlan, type RoutineProfileInput } from '@/lib/face/routine-plan';
 
 interface SavedScan {
   id: string;
@@ -24,13 +26,14 @@ interface SavedScan {
   indicators: Array<{ key: string; label: string; value: number }>;
 }
 
-interface ProfileConsent {
+interface FaceProfile extends RoutineProfileInput {
   consentFaceAt: string | null;
 }
 
 export default function FaceScanPage() {
   const [loading, setLoading] = useState(true);
   const [consent, setConsent] = useState<boolean | null>(null);
+  const [profile, setProfile] = useState<FaceProfile | null>(null);
   const [scans, setScans] = useState<SavedScan[]>([]);
   const [result, setResult] = useState<FaceAnalysisResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -59,7 +62,9 @@ export default function FaceScanPage() {
 
   useEffect(() => {
     Promise.all([
-      api<{ profile: ProfileConsent | null }>('/api/profile').then((d) => setConsent(!!d.profile?.consentFaceAt)).catch(() => setConsent(false)),
+      api<{ profile: FaceProfile | null }>('/api/profile')
+        .then((d) => { setProfile(d.profile); setConsent(!!d.profile?.consentFaceAt); })
+        .catch(() => setConsent(false)),
       loadScans(),
     ]).finally(() => setLoading(false));
     return () => { stopCamera(); };
@@ -220,6 +225,15 @@ export default function FaceScanPage() {
   }
 
   const valid = !!result && result.quality.faceDetected && result.quality.faceCount === 1 && result.quality.score >= 35;
+
+  // Plan de routine personnalisé : calculé localement à partir des indices du scan et du bilan peau.
+  const routinePlan = result && valid
+    ? buildRoutinePlan({
+        indicators: result.indicators.map((i) => ({ key: i.key, label: i.label, value: i.value })),
+        overallIndex: result.overallIndex,
+        profile,
+      })
+    : null;
 
   return (
     <div>
@@ -430,12 +444,12 @@ export default function FaceScanPage() {
                 <div className="divider" />
                 {savedId ? (
                   <Alert kind="success" title="Scan enregistré et chiffré">
-                    Votre photo a été réencodée sans métadonnées, chiffrée (AES-256-GCM) et n’est accessible que par vous. Retrouvez l’évolution dans <Link href="/tracking" style={{ fontWeight: 800, textDecoration: 'underline' }}>Suivi & journal</Link>.
+                    Votre photo a été réencodée sans métadonnées, chiffrée (AES-256-GCM) et n’est accessible que par vous. Une seule photo est conservée par compte : ce scan a remplacé le précédent. Retrouvez l’évolution dans <Link href="/tracking" style={{ fontWeight: 800, textDecoration: 'underline' }}>Suivi & journal</Link>.
                   </Alert>
                 ) : (
                   <div className="row-between">
                     <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: 0, maxWidth: 400 }}>
-                      Enregistrer ajoute ce scan à votre historique et consomme 1 scan du quota de votre plan. Rien n’est enregistré sans votre action.
+                      Une seule photo de visage est conservée par compte : enregistrer remplace la précédente, et l’ancienne n’est effacée qu’après la réussite du nouvel enregistrement. Le premier enregistrement consomme 1 scan du quota de votre plan. Rien n’est enregistré sans votre action.
                     </p>
                     <button className="btn btn-primary" onClick={saveScan} disabled={saving || !valid}>
                       {saving ? <Spinner label="Enregistrement sécurisé…" /> : <><Save size={16} /> Enregistrer ce scan</>}
@@ -459,13 +473,19 @@ export default function FaceScanPage() {
         </div>
       </div>
 
+      {routinePlan && (
+        <div style={{ marginTop: 28 }}>
+          <RoutinePlan plan={routinePlan} />
+        </div>
+      )}
+
       <section style={{ marginTop: 28 }}>
         <div className="row-between" style={{ marginBottom: 12 }}>
-          <h2 style={{ fontSize: 25, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><ShieldCheck size={21} color="var(--forest)" /> Mes scans enregistrés</h2>
-          <span style={{ fontSize: 13, color: 'var(--muted)' }}>{scans.length} scan{scans.length > 1 ? 's' : ''}</span>
+          <h2 style={{ fontSize: 25, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><ShieldCheck size={21} color="var(--forest)" /> Ma photo de scan enregistrée</h2>
+          <span style={{ fontSize: 13, color: 'var(--muted)' }}>{scans.length === 0 ? 'Aucune photo' : '1 photo conservée'}</span>
         </div>
         {scans.length === 0 ? (
-          <div className="card" style={{ color: 'var(--muted)', fontSize: 14 }}>Aucun scan enregistré pour le moment. Votre premier scan enregistré apparaîtra ici.</div>
+          <div className="card" style={{ color: 'var(--muted)', fontSize: 14 }}>Aucun scan enregistré pour le moment. Votre premier scan enregistré apparaîtra ici ; un nouvel enregistrement remplacera cette unique photo.</div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {scans.map((s) => (

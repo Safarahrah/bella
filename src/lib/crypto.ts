@@ -4,12 +4,57 @@ import path from 'node:path';
 
 // ---------- Chiffrement des fichiers au repos (AES-256-GCM) ----------
 
-function encryptionKey(): Buffer {
-  const hex = process.env.DATA_ENCRYPTION_KEY || '';
-  if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
-    throw new Error('DATA_ENCRYPTION_KEY doit contenir 32 octets en hexadécimal (64 caractères).');
+/** Erreur dédiée : aucune clé de chiffrement exploitable n'est configurée côté serveur. */
+export class EncryptionNotConfiguredError extends Error {
+  constructor() {
+    super(
+      'Le chiffrement des photos n’est pas configuré sur le serveur. Ajoutez DATA_ENCRYPTION_KEY (64 caractères hexadécimaux) ou AUTH_SECRET (32 caractères minimum) dans les variables d’environnement, puis redéployez.',
+    );
+    this.name = 'EncryptionNotConfiguredError';
   }
-  return Buffer.from(hex, 'hex');
+}
+
+export type EncryptionKeySource = 'dedicated' | 'auth-secret' | 'none';
+
+function dedicatedKey(): Buffer | null {
+  const hex = process.env.DATA_ENCRYPTION_KEY || '';
+  return /^[0-9a-fA-F]{64}$/.test(hex) ? Buffer.from(hex, 'hex') : null;
+}
+
+/**
+ * Clé dérivée de AUTH_SECRET (HKDF-SHA256, sel et info dédiés) si DATA_ENCRYPTION_KEY
+ * n'est pas fournie. Permet aux scans visages de fonctionner sur une installation où
+ * seul AUTH_SECRET est configuré, sans réutiliser directement le secret de session.
+ */
+function derivedKey(): Buffer | null {
+  const secret = process.env.AUTH_SECRET || '';
+  if (secret.length < 32) return null;
+  const out = crypto.hkdfSync('sha256', Buffer.from(secret, 'utf8'), Buffer.from('bella-file-encryption-salt-v1'), Buffer.from('bella-file-encryption-v1'), 32);
+  return Buffer.from(out);
+}
+
+/** Source de la clé utilisée pour chiffrer (jamais de valeur de clé exposée). */
+export function encryptionKeySource(): EncryptionKeySource {
+  if (dedicatedKey()) return 'dedicated';
+  if (derivedKey()) return 'auth-secret';
+  return 'none';
+}
+
+function encryptionKey(): Buffer {
+  const key = dedicatedKey() || derivedKey();
+  if (!key) throw new EncryptionNotConfiguredError();
+  return key;
+}
+
+/** Clés candidates au déchiffrement : clé dédiée d'abord, puis clé dérivée (fichiers antérieurs). */
+function decryptionKeys(): Buffer[] {
+  const keys: Buffer[] = [];
+  const dedicated = dedicatedKey();
+  const derived = derivedKey();
+  if (dedicated) keys.push(dedicated);
+  if (derived) keys.push(derived);
+  if (keys.length === 0) throw new EncryptionNotConfiguredError();
+  return keys;
 }
 
 export interface EncryptedPayload {
@@ -27,10 +72,19 @@ export function encryptBuffer(plain: Buffer, aad: string): EncryptedPayload {
 }
 
 export function decryptBuffer(payload: { enc_iv: string; enc_tag: string }, encrypted: Buffer, aad: string): Buffer {
-  const decipher = crypto.createDecipheriv('aes-256-gcm', encryptionKey(), Buffer.from(payload.enc_iv, 'base64'));
-  decipher.setAAD(Buffer.from(aad, 'utf8'));
-  decipher.setAuthTag(Buffer.from(payload.enc_tag, 'base64'));
-  return Buffer.concat([decipher.update(encrypted), decipher.final()]);
+  let lastError: unknown;
+  for (const key of decryptionKeys()) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(payload.enc_iv, 'base64'));
+      decipher.setAAD(Buffer.from(aad, 'utf8'));
+      decipher.setAuthTag(Buffer.from(payload.enc_tag, 'base64'));
+      return Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    } catch (e) {
+      // Une clé informative (dédiée) peut cohabiter avec des fichiers chiffrés par la clé dérivée.
+      lastError = e;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Déchiffrement impossible.');
 }
 
 /** Chiffre une chaîne sensible en base (ex. jeton OAuth) avec un préfixe de version. */

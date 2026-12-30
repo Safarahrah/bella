@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import { HttpError } from './auth';
+import { EncryptionNotConfiguredError } from './crypto';
 
 export function json<T>(data: T, init?: ResponseInit): NextResponse {
   return NextResponse.json(data, init);
@@ -53,6 +54,10 @@ export function enforceRateLimit(key: string, limit: number, windowMs: number, m
 
 export function errorResponse(e: unknown): NextResponse {
   if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+  if (e instanceof EncryptionNotConfiguredError) {
+    console.error('[api] chiffrement non configuré:', e.message);
+    return NextResponse.json({ error: e.message, code: 'encryption_not_configured' }, { status: 503 });
+  }
   if (e instanceof ZodError) {
     return NextResponse.json(
       { error: 'Données invalides.', details: e.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) },

@@ -3,10 +3,10 @@ import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { assertSameOrigin, clientIp, enforceRateLimit, errorResponse, json, readJson } from '@/lib/http';
 import { HttpError, requireUser } from '@/lib/auth';
-import { query, queryOne } from '@/lib/db';
+import { query, queryOne, withTransaction } from '@/lib/db';
 import { faceScanSchema } from '@/lib/validation';
-import { checkQuota, recordUsage } from '@/lib/usage';
-import { encryptBuffer, randomToken, sha256Hex, writeEncryptedFile } from '@/lib/crypto';
+import { checkQuota } from '@/lib/usage';
+import { deleteUploadFile, encryptBuffer, EncryptionNotConfiguredError, encryptionKeySource, randomToken, sha256Hex } from '@/lib/crypto';
 import { audit } from '@/lib/audit';
 import { ALLOWED_INDICATORS, REQUIRED_INDICATORS } from '@/lib/face/indicators';
 import { getProfile } from '@/lib/profile';
@@ -24,14 +24,15 @@ function decodeDataUrl(dataUrl: string): { mime: string; buf: Buffer } {
   return { mime: m[1] === 'image/jpg' ? 'image/jpeg' : m[1], buf };
 }
 
-export async function GET(req: NextRequest) {
+export async function GET(_req: NextRequest) {
   try {
     const user = await requireUser();
-    const limit = Math.min(50, Number(req.nextUrl.searchParams.get('limit') || 20));
+    // Une seule photo de visage par compte (contrainte unique sur user_id) : le tableau `scans`
+    // est conservé pour compatibilité avec les clients existants (0 ou 1 élément).
     const scans = await query(
       `SELECT id, image_file_id, thumb_file_id, captured_at, quality, indicators, summary, overall_index, model_info, notes, created_at
-         FROM face_scans WHERE user_id = $1 ORDER BY captured_at DESC LIMIT $2`,
-      [user.id, limit],
+         FROM face_scans WHERE user_id = $1 ORDER BY captured_at DESC LIMIT 1`,
+      [user.id],
     );
     return json({
       scans: scans.map((s) => ({
@@ -69,7 +70,18 @@ export async function POST(req: NextRequest) {
       throw new HttpError(400, 'Analyse incomplète : les indicateurs de base sont manquants.');
     }
 
-    await checkQuota(user.id, user.plan, 'face_scan');
+    // Vérifie la disponibilité du chiffrement AVANT de consommer du quota ou de préparer l'image :
+    // sans clé exploitable, aucun scan ne doit échouer silencieusement en 500.
+    if (encryptionKeySource() === 'none') {
+      throw new EncryptionNotConfiguredError();
+    }
+
+    // Remplacement : un compte ne conserve qu'une seule photo de visage. Remplacer son scan
+    // existant ne consomme pas un nouveau quota (sinon un compte Découverte devrait attendre 30
+    // jours pour corriger sa photo) ; seul le premier enregistrement est décompté.
+    const existing = await queryOne<{ id: string }>('SELECT id FROM face_scans WHERE user_id = $1', [user.id]);
+    const isReplacement = !!existing;
+    if (!isReplacement) await checkQuota(user.id, user.plan, 'face_scan');
 
     const main = decodeDataUrl(body.imageData);
     let normalized: Buffer;
@@ -98,8 +110,6 @@ export async function POST(req: NextRequest) {
     const encThumb = encryptBuffer(thumb, aadThumb);
     const keyMain = `${randomToken(12)}.enc`;
     const keyThumb = `${randomToken(12)}.enc`;
-    await writeEncryptedFile(user.id, keyMain, encMain);
-    await writeEncryptedFile(user.id, keyThumb, encThumb);
 
     // L'indice global est recalculé côté serveur à partir des indicateurs (moyenne pondérée simple).
     const weighted = body.indicators.map((i) => i.value * (i.key === 'under_eye' ? 0.7 : 1));
@@ -108,28 +118,94 @@ export async function POST(req: NextRequest) {
 
     const thumbFileId = ids.thumb;
     const mainFileId = ids.main;
-    await query(
-      `INSERT INTO files (id, user_id, kind, mime, size_bytes, width, height, enc_iv, enc_tag, storage_key, sha256)
-       VALUES ($1,$2,'face_photo','image/jpeg',$3,$4,$5,$6,$7,$8,$9)`,
-      [mainFileId, user.id, normalized.length, nMeta.width || 0, nMeta.height || 0, encMain.iv, encMain.tag, keyMain, sha256Hex(normalized)],
+
+    // Transaction : l'ancien scan et ses fichiers ne sont remplacés que si tout réussit.
+    // Le verrou consultatif par utilisateur sérialise deux enregistrements simultanés.
+    const outcome = await withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`face_scan:${user.id}`]);
+      const prevRes = await client.query<{ id: string; image_file_id: string; thumb_file_id: string | null }>(
+        'SELECT id, image_file_id, thumb_file_id FROM face_scans WHERE user_id = $1',
+        [user.id],
+      );
+      const prev = prevRes.rows[0] ?? null;
+
+      // Octets chiffrés stockés en base (files.enc_data) : fonctionne sur Vercel (disque non persistant).
+      await client.query(
+        `INSERT INTO files (id, user_id, kind, mime, size_bytes, width, height, enc_iv, enc_tag, storage_key, sha256, enc_data)
+         VALUES ($1,$2,'face_photo','image/jpeg',$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [mainFileId, user.id, normalized.length, nMeta.width || 0, nMeta.height || 0, encMain.iv, encMain.tag, keyMain, sha256Hex(normalized), encMain.data],
+      );
+      await client.query(
+        `INSERT INTO files (id, user_id, kind, mime, size_bytes, width, height, enc_iv, enc_tag, storage_key, sha256, enc_data)
+         VALUES ($1,$2,'face_thumb','image/jpeg',$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [thumbFileId, user.id, thumb.length, nMeta.width ? Math.min(320, nMeta.width) : 0, nMeta.height ? Math.min(320, nMeta.height) : 0, encThumb.iv, encThumb.tag, keyThumb, sha256Hex(thumb), encThumb.data],
+      );
+
+      // Remplacement atomique : une seule ligne par compte (contrainte unique face_scans(user_id)).
+      const rowRes = await client.query(
+        `INSERT INTO face_scans (user_id, image_file_id, thumb_file_id, quality, indicators, summary, overall_index, model_info)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         ON CONFLICT (user_id) DO UPDATE SET
+           image_file_id = EXCLUDED.image_file_id,
+           thumb_file_id = EXCLUDED.thumb_file_id,
+           captured_at = now(),
+           quality = EXCLUDED.quality,
+           indicators = EXCLUDED.indicators,
+           summary = EXCLUDED.summary,
+           overall_index = EXCLUDED.overall_index,
+           model_info = EXCLUDED.model_info,
+           notes = '',
+           created_at = now()
+         RETURNING id, image_file_id, thumb_file_id, captured_at, quality, indicators, summary, overall_index, model_info, notes, created_at`,
+        [
+          user.id, mainFileId, thumbFileId, JSON.stringify(body.quality), JSON.stringify(body.indicators),
+          JSON.stringify(body.summary), overallIndex, JSON.stringify(body.modelInfo),
+        ],
+      );
+      if (!prev) {
+        await client.query(`INSERT INTO usage_events (user_id, kind) VALUES ($1, 'face_scan')`, [user.id]);
+      }
+      return { row: rowRes.rows[0], prev };
+    });
+
+    const row = outcome.row as { id: string };
+    const prev = outcome.prev;
+
+    // L'ancienne image n'est supprimée qu'APRÈS la réussite complète du nouvel enregistrement.
+    // Un échec de nettoyage ne remet pas en cause le nouveau scan (les lignes orphelines seront
+    // ignorées et pourront être purgées ultérieurement).
+    if (prev) {
+      const oldIds = [prev.image_file_id, prev.thumb_file_id].filter(
+        (id): id is string => !!id && id !== mainFileId && id !== thumbFileId,
+      );
+      if (oldIds.length > 0) {
+        try {
+          const oldFiles = await query<{ id: string; storage_key: string }>(
+            'SELECT id, storage_key FROM files WHERE user_id = $1 AND id = ANY($2::uuid[])',
+            [user.id, oldIds],
+          );
+          await query('DELETE FROM files WHERE user_id = $1 AND id = ANY($2::uuid[])', [user.id, oldIds]);
+          for (const f of oldFiles) {
+            // Anciens fichiers stockés sur disque (avant migration 004) : nettoyage au mieux.
+            await deleteUploadFile(user.id, f.storage_key).catch(() => undefined);
+          }
+        } catch (e) {
+          console.error('[face] nettoyage de l’ancienne image différé:', e instanceof Error ? e.message : 'erreur');
+        }
+      }
+    }
+
+    await audit('scan.face', {
+      actorId: user.id,
+      entityType: 'face_scan',
+      entityId: row.id,
+      metadata: { overallIndex, quality: body.quality.score, replaced: !!prev },
+      ip,
+    });
+    return json(
+      { scan: { ...row, imageUrl: `/api/files/${mainFileId}`, thumbUrl: `/api/files/${thumbFileId}` }, replaced: !!prev },
+      { status: 201 },
     );
-    await query(
-      `INSERT INTO files (id, user_id, kind, mime, size_bytes, width, height, enc_iv, enc_tag, storage_key, sha256)
-       VALUES ($1,$2,'face_thumb','image/jpeg',$3,$4,$5,$6,$7,$8,$9)`,
-      [thumbFileId, user.id, thumb.length, nMeta.width ? Math.min(320, nMeta.width) : 0, nMeta.height ? Math.min(320, nMeta.height) : 0, encThumb.iv, encThumb.tag, keyThumb, sha256Hex(thumb)],
-    );
-    const row = await queryOne(
-      `INSERT INTO face_scans (user_id, image_file_id, thumb_file_id, quality, indicators, summary, overall_index, model_info)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       RETURNING id, image_file_id, thumb_file_id, captured_at, quality, indicators, summary, overall_index, model_info, notes, created_at`,
-      [
-        user.id, mainFileId, thumbFileId, JSON.stringify(body.quality), JSON.stringify(body.indicators),
-        JSON.stringify(body.summary), overallIndex, JSON.stringify(body.modelInfo),
-      ],
-    );
-    await recordUsage(user.id, 'face_scan');
-    await audit('scan.face', { actorId: user.id, entityType: 'face_scan', entityId: (row as { id: string }).id, metadata: { overallIndex, quality: body.quality.score }, ip });
-    return json({ scan: { ...row, imageUrl: `/api/files/${mainFileId}`, thumbUrl: `/api/files/${thumbFileId}` } }, { status: 201 });
   } catch (e) {
     return errorResponse(e);
   }

@@ -316,28 +316,28 @@ describe('scan visage (upload chiffré, consentement, propriété, quota)', () =
     expect(scan.indicators.length).toBe(5);
     expect(scan.quality.score).toBe(76);
 
-    // ---- Vérification du stockage au repos ----
-    const files = await dbQuery<{ id: string; kind: string; storage_key: string; mime: string; size_bytes: number }>(
-      'SELECT id, kind, storage_key, mime, size_bytes FROM files WHERE user_id = $1 ORDER BY kind',
+    // ---- Vérification du stockage au repos : octets chiffrés en base (files.enc_data) ----
+    const files = await dbQuery<{ id: string; kind: string; storage_key: string; mime: string; size_bytes: number; enc_data: Buffer | null }>(
+      'SELECT id, kind, storage_key, mime, size_bytes, enc_data FROM files WHERE user_id = $1 ORDER BY kind',
       [owner.user.id],
     );
     expect(files.length).toBe(2);
     const userDir = path.join(uploadsRoot(), owner.user.id);
-    expect(fs.existsSync(userDir)).toBe(true);
+    // Aucun fichier n'est écrit sur le disque local (non persistant sur Vercel) : tout est stocké en base.
+    expect(fs.existsSync(userDir)).toBe(false);
     for (const f of files) {
       expect(f.mime).toBe('image/jpeg');
       // L'image principale normalisée (640×640) et sa vignette (320×320) sont non vides.
       expect(f.size_bytes).toBeGreaterThan(300);
-      const onDisk = path.join(userDir, f.storage_key);
-      expect(fs.existsSync(onDisk), `fichier ${f.kind} présent sur disque`).toBe(true);
-      const raw = fs.readFileSync(onDisk);
-      // Le fichier stocké est chiffré (AES-256-GCM) : ce n'est pas un JPEG lisible.
-      expect(raw[0]).not.toBe(0xff);
-      expect(raw[1]).not.toBe(0xd8);
-      expect(raw.includes(Buffer.from('JFIF'))).toBe(false);
-      expect(raw.includes(Buffer.from('ITEST-EXIF-SECRET'))).toBe(false);
-      // Seul le texte chiffré (même longueur que l'image normalisée) est écrit sur disque ; IV et tag GCM restent en base.
-      expect(raw.length).toBe(f.size_bytes);
+      const raw = f.enc_data;
+      expect(raw, `octets chiffrés en base pour ${f.kind}`).toBeTruthy();
+      // Le contenu stocké est chiffré (AES-256-GCM) : ce n'est pas un JPEG lisible.
+      expect(raw![0]).not.toBe(0xff);
+      expect(raw![1]).not.toBe(0xd8);
+      expect(raw!.includes(Buffer.from('JFIF'))).toBe(false);
+      expect(raw!.includes(Buffer.from('ITEST-EXIF-SECRET'))).toBe(false);
+      // Le texte chiffré a la même longueur que l'image normalisée ; IV et tag GCM restent en base.
+      expect(raw!.length).toBe(f.size_bytes);
     }
 
     // ---- Téléchargement par le propriétaire : JPEG ré-encodé, EXIF supprimé ----
@@ -379,26 +379,70 @@ describe('scan visage (upload chiffré, consentement, propriété, quota)', () =
     // Le scan et les fichiers sont toujours là après la tentative de l'autre utilisateur.
     expect((await owner.client.get('/api/scan/face')).data.scans.length).toBe(1);
 
-    // ---- Quota plan Découverte : 1 scan visage par mois → 2e upload refusé ----
-    const up2 = await owner.client.post('/api/scan/face', facePayload(withExif.dataUrl));
-    expect(up2.status).toBe(429);
-    expect(up2.data.error).toMatch(/Quota atteint/i);
+    // ---- Une seule photo par compte : le nouvel enregistrement remplace l'ancien ----
+    // a) Un échec du nouvel enregistrement conserve intégralement l'ancien scan et son image.
+    const failedReplace = await owner.client.post('/api/scan/face', facePayload(`data:image/jpeg;base64,${Buffer.alloc(900, 7).toString('base64')}`));
+    expect(failedReplace.status).toBe(400);
+    expect((await owner.client.get('/api/scan/face')).data.scans.length).toBe(1);
+    expect((await owner.client.getBinary(scan.imageUrl)).status).toBe(200);
+
+    // b) Remplacement réussi : même ligne face_scans (contrainte unique user_id), nouveaux fichiers,
+    //    anciens fichiers supprimés APRÈS le commit, quota de première pose inchangé.
+    const up2 = await owner.client.post('/api/scan/face', facePayload(withExif.dataUrl, { overallIndex: 60 }));
+    expect(up2.status).toBe(201);
+    expect(up2.data.replaced).toBe(true);
+    const scan2 = up2.data.scan;
+    expect(scan2.id).toBe(scan.id);
+    expect(scan2.image_file_id).not.toBe(scan.image_file_id);
+    expect(scan2.thumb_file_id).not.toBe(scan.thumb_file_id);
+    const listAfterReplace = await owner.client.get('/api/scan/face');
+    expect(listAfterReplace.data.scans.length).toBe(1);
+    expect(listAfterReplace.data.scans[0].image_file_id).toBe(scan2.image_file_id);
+    // Ancienne image et ancienne vignette ne sont plus accessibles ni stockées.
+    expect((await owner.client.getBinary(scan.imageUrl)).status).toBe(404);
+    expect((await owner.client.getBinary(scan.thumbUrl)).status).toBe(404);
+    const filesAfterReplace = await dbQuery<{ id: string; kind: string; enc_data: Buffer | null }>(
+      'SELECT id, kind, enc_data FROM files WHERE user_id = $1 ORDER BY kind',
+      [owner.user.id],
+    );
+    expect(filesAfterReplace.length).toBe(2);
+    expect(filesAfterReplace.map((f) => f.id).sort()).toEqual([scan2.image_file_id, scan2.thumb_file_id].sort());
+    expect(filesAfterReplace.every((f) => !!f.enc_data && f.enc_data.length > 0)).toBe(true);
+    // La nouvelle image est lisible et à jour.
+    const newMainDl = await owner.client.getBinary(scan2.imageUrl);
+    expect(newMainDl.status).toBe(200);
+    expect(newMainDl.buffer[0]).toBe(0xff);
+    expect(newMainDl.buffer[1]).toBe(0xd8);
+    // Une seule ligne face_scans, et la contrainte unique refuse toute seconde ligne.
+    expect((await dbQuery('SELECT id FROM face_scans WHERE user_id = $1', [owner.user.id])).length).toBe(1);
+    await expect(
+      dbQuery('INSERT INTO face_scans (user_id, image_file_id, overall_index) VALUES ($1, $2, 50)', [owner.user.id, scan2.image_file_id]),
+    ).rejects.toThrow(/unique|duplicate|dupliqu/i);
+    // Remplacer ne consomme pas un second quota : le plan Découverte reste à 1/1.
     const me = await owner.client.get('/api/auth/me');
     expect(me.data.usage.face_scan).toEqual({ used: 1, limit: 1 });
     expect(me.data.usage.cosmetic_scan.used).toBe(0);
 
-    // ---- Suppression par le propriétaire : ligne, fichiers chiffrés et fichiers disque ----
-    const del = await owner.client.del(`/api/scan/face/${scan.id}`);
+    // ---- Quota plan Découverte : premier enregistrement refusé quand le quota est déjà consommé ----
+    const quotaUser = await registerUserWithProfile('face-quota');
+    await dbQuery(`INSERT INTO usage_events (user_id, kind) VALUES ($1, 'face_scan')`, [quotaUser.user.id]);
+    const blocked = await quotaUser.client.post('/api/scan/face', facePayload(withExif.dataUrl));
+    expect(blocked.status).toBe(429);
+    expect(blocked.data.error).toMatch(/Quota atteint/i);
+    expect((await dbQuery('SELECT id FROM face_scans WHERE user_id = $1', [quotaUser.user.id])).length).toBe(0);
+
+    // ---- Suppression par le propriétaire : ligne, fichiers chiffrés en base ----
+    const del = await owner.client.del(`/api/scan/face/${scan2.id}`);
     expect(del.status).toBe(200);
     expect(del.data.ok).toBe(true);
     const afterList = await owner.client.get('/api/scan/face');
     expect(afterList.data.scans.length).toBe(0);
-    expect((await owner.client.getBinary(scan.imageUrl)).status).toBe(404);
+    expect((await owner.client.getBinary(scan2.imageUrl)).status).toBe(404);
     expect((await dbQuery('SELECT id FROM files WHERE user_id = $1', [owner.user.id])).length).toBe(0);
     expect((await dbQuery('SELECT id FROM face_scans WHERE user_id = $1', [owner.user.id])).length).toBe(0);
     const leftovers = fs.existsSync(userDir) ? fs.readdirSync(userDir).filter((f) => f.endsWith('.enc')) : [];
     expect(leftovers.length).toBe(0);
     // Suppression idempotente : seconde tentative → 404.
-    expect((await owner.client.del(`/api/scan/face/${scan.id}`)).status).toBe(404);
+    expect((await owner.client.del(`/api/scan/face/${scan2.id}`)).status).toBe(404);
   });
 });
