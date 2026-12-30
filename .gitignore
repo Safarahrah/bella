@@ -27,7 +27,7 @@ tests/e2e/artifacts/
 tests/e2e/.auth/
 tests/.tmp/
 
-# Modèles et WASM téléchargés (recréés par `npm run setup` / `npm run models`)
+# Modèles et WASM téléchargés (recréés par `predev` / `prebuild` / `npm run models` / `npm run setup`)
 public/mediapipe/
 public/models/
 

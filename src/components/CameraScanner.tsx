@@ -11,7 +11,7 @@ import {
   type ProductScanKind,
   type QrContent,
 } from '@/lib/scanner';
-import { resolveBarcodeDetector, type BarcodeDetectorCtor, type BarcodeDetectorLike } from '@/lib/scanner-detector';
+import { loadPonyfillBarcodeDetector, resolveBarcodeDetector, type BarcodeDetectorCtor, type BarcodeDetectorLike, type DetectorSource } from '@/lib/scanner-detector';
 
 interface DetectedContent {
   content: Exclude<QrContent, { kind: 'empty' }>;
@@ -143,27 +143,47 @@ export function CameraBarcodeScanner({
       }
 
       // Détecteur : API native si disponible, sinon ponyfill barcode-detector (ZXing WASM auto-hébergé).
+      // Si l'API native existe mais ne prend en charge aucun de nos formats, on bascule sur le ponyfill.
+      const requestedFormats = formatsKey ? formatsKey.split(',') : [];
+      const buildDetector = async (ctor: BarcodeDetectorCtor): Promise<{ detector: BarcodeDetectorLike; qrActive: boolean } | null> => {
+        let supported: readonly string[] | null = null;
+        try {
+          if (typeof ctor.getSupportedFormats === 'function') supported = await ctor.getSupportedFormats();
+        } catch {
+          supported = null;
+        }
+        const usable = selectDetectorFormats(requestedFormats, supported);
+        if (usable.length === 0) return null;
+        try {
+          return createDetector(ctor, usable);
+        } catch {
+          return null;
+        }
+      };
+
       const resolved = await resolveBarcodeDetector();
       if (cancelled) return;
 
       let detector: BarcodeDetectorLike | null = null;
       let qrActive = false;
+      let source: DetectorSource | null = resolved?.source ?? null;
       if (resolved) {
-        let supported: readonly string[] | null = null;
-        try {
-          if (typeof resolved.ctor.getSupportedFormats === 'function') supported = await resolved.ctor.getSupportedFormats();
-        } catch {
-          supported = null;
-        }
+        const created = await buildDetector(resolved.ctor);
         if (cancelled) return;
-        const usable = selectDetectorFormats(formatsKey ? formatsKey.split(',') : [], supported);
-        if (usable.length > 0) {
-          try {
-            const created = createDetector(resolved.ctor, usable);
-            detector = created.detector;
-            qrActive = created.qrActive;
-          } catch {
-            detector = null;
+        if (created) {
+          detector = created.detector;
+          qrActive = created.qrActive;
+        } else if (resolved.source === 'native') {
+          const ponyfill = await loadPonyfillBarcodeDetector();
+          if (cancelled) return;
+          if (ponyfill) {
+            const fallback = await buildDetector(ponyfill);
+            if (cancelled) return;
+            if (fallback) {
+              detector = fallback.detector;
+              qrActive = fallback.qrActive;
+              source = 'ponyfill';
+            }
           }
         }
       }
@@ -207,13 +227,17 @@ export function CameraBarcodeScanner({
           // la liste des caméras est un confort : le scan fonctionne sans elle
         }
 
+        let nativeFailures = 0;
+        let switchingDetector = false;
         const tick = async () => {
           if (cancelled) return;
           const v = videoRef.current;
-          if (detector && v && v.readyState >= 2 && v.videoWidth > 0) {
+          const activeDetector = detector;
+          if (activeDetector && v && v.readyState >= 2 && v.videoWidth > 0) {
             try {
-              const codes = await detector.detect(v);
+              const codes = await activeDetector.detect(v);
               if (cancelled) return;
+              nativeFailures = 0;
               const hit = codes.find((c) => typeof c.rawValue === 'string' && c.rawValue.trim().length >= 4);
               if (hit) {
                 const raw = hit.rawValue.trim();
@@ -234,7 +258,32 @@ export function CameraBarcodeScanner({
                 }
               }
             } catch {
-              // trame illisible : on réessaie à la suivante
+              // Trame illisible : on réessaie à la suivante. Une API native qui échoue en boucle
+              // (implémentation partielle selon le navigateur) est remplacée par le ponyfill ZXing.
+              if (source === 'native' && !switchingDetector) {
+                nativeFailures += 1;
+                if (nativeFailures >= 5) {
+                  switchingDetector = true;
+                  try {
+                    const ponyfill = await loadPonyfillBarcodeDetector();
+                    if (!cancelled && ponyfill) {
+                      const fallback = await buildDetector(ponyfill);
+                      if (!cancelled && fallback) {
+                        detector = fallback.detector;
+                        qrActive = fallback.qrActive;
+                        source = 'ponyfill';
+                        nativeFailures = 0;
+                        setQrSupported(fallback.qrActive);
+                        setDetectorReady(true);
+                      }
+                    }
+                  } catch {
+                    // le nouvel essai suivant retentera la bascule
+                  } finally {
+                    switchingDetector = false;
+                  }
+                }
+              }
             }
           }
           if (!cancelled) timer = window.setTimeout(tick, 300);

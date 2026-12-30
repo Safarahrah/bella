@@ -260,6 +260,8 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
 
   await page.goto(`${ctx.base}/scan/cosmetic`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#cosmetic-barcode', { timeout: 15_000 });
+  // Attendre la fin de l'hydratation (le bilan peau chargé confirme que React a pris la main).
+  await waitText(page, 'Bilan peau pris en compte', 15_000);
 
   // 1) Code-barres du catalogue local (Paula's Choice BHA)
   await page.fill('#cosmetic-barcode', '0787734079020');
@@ -326,6 +328,101 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   await waitText(page, /Quota atteint/i, 20_000);
   await shot(ctx, page, '11-cosmetic-quota');
   ctx.notes.push('Cosmétique : code-barres local, INCI reconnue (86 %), INCI inconnue (« Analyse impossible »), 4e analyse bloquée par le quota (message affiché).');
+  await context.close();
+}
+
+async function scenarioSkinQuiz(ctx: Ctx): Promise<void> {
+  const context = await newContext(ctx.browser);
+  const page = await context.newPage();
+  // Compte neuf SANS profil : le bilan peau express est proposé avant le scan.
+  const client = new TestClient(BASE, nextTestIp());
+  const email = e2eEmail('quiz');
+  const reg = await client.post('/api/auth/register', {
+    name: 'E2E quiz', email, password: TEST_PASSWORD, acceptTerms: true, acceptPrivacy: true,
+  });
+  if (reg.status !== 201) throw new Error(`Inscription API E2E impossible (${reg.status}) : ${reg.text.slice(0, 300)}`);
+  await useSession(context, client.cookie);
+  const userId = reg.data.user.id as string;
+
+  await page.goto(`${ctx.base}/scan/cosmetic`, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#cosmetic-barcode', { timeout: 15_000 });
+  await waitText(page, 'Bilan peau express', 10_000);
+  await waitText(page, '6 questions pour personnaliser l’analyse', 10_000);
+  await shot(ctx, page, '39-bilan-peau-invite');
+
+  await page.getByRole('button', { name: /Démarrer le bilan peau/ }).click();
+  await waitText(page, 'Étape 1 sur 6', 8_000);
+  // 1) Type de peau
+  await page.getByRole('button', { name: /Grasse/ }).click();
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  // 2) Sensibilité
+  await page.getByRole('button', { name: /Élevée/ }).click();
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  // 3) Préoccupations (+ imperfections)
+  await waitText(page, 'Vos préoccupations', 5_000);
+  const concerns = page.getByRole('group', { name: 'Préoccupations' });
+  await concerns.getByRole('button', { name: /Boutons et imperfections/ }).click();
+  await concerns.getByRole('button', { name: /Pores dilatés/ }).click();
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  // 4) Objectifs
+  await waitText(page, 'Vos objectifs', 5_000);
+  const goals = page.getByRole('group', { name: 'Objectifs' });
+  await goals.getByRole('button', { name: /Réduire les imperfections/ }).click();
+  await goals.getByRole('button', { name: /Atténuer l’apparence des pores/ }).click();
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  // 5) Habitudes et préférences (étape facultative)
+  await waitText(page, 'Habitudes et préférences', 5_000);
+  await page.getByRole('group', { name: 'Habitudes actuelles' }).getByRole('button', { name: /protection solaire tous les jours/ }).click();
+  await page.getByRole('group', { name: 'Préférences de produits' }).getByRole('button', { name: 'Sans parfum', exact: true }).click();
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  // 6) Précautions
+  await waitText(page, 'Précautions et sécurité', 5_000);
+  await page.getByLabel('Allergies connues (facultatif)').fill('parfum');
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  // Écran de revue
+  const quiz = page.locator('section[aria-label="Bilan peau express"]');
+  await quiz.getByRole('heading', { name: 'Votre bilan peau' }).waitFor({ state: 'visible', timeout: 8_000 });
+  const review = await quiz.innerText();
+  assert(/Grasse/.test(review) && /Sensibilité élevée/.test(review), 'Revue : type de peau et sensibilité attendus');
+  assert(/Boutons et imperfections/.test(review) && /Pores dilatés/.test(review), 'Revue : préoccupations attendues');
+  assert(/Allergies : parfum/.test(review), 'Revue : allergie déclarée attendue');
+  await shot(ctx, page, '40-bilan-peau-revue');
+  await page.getByRole('button', { name: /Enregistrer mon bilan peau/ }).click();
+
+  // Le profil est enregistré et la barre « Bilan peau pris en compte » apparaît.
+  await waitText(page, 'Bilan peau pris en compte', 15_000);
+  await waitText(page, 'Peau grasse · sensibilité élevée · Imperfections, Pores', 10_000);
+  const [row] = await dbQuery<{ skin_type: string; sensitivity: string; concerns: string[]; goals: string[]; known_allergies: string[]; current_products: string }>(
+    'SELECT skin_type, sensitivity, concerns, goals, known_allergies, current_products FROM skin_profiles WHERE user_id = $1',
+    [userId],
+  );
+  assert(row?.skin_type === 'oily' && row?.sensitivity === 'high', `Profil enregistré attendu oily/high, reçu ${row?.skin_type}/${row?.sensitivity}`);
+  assert(row?.concerns?.includes('acne') && row?.concerns?.includes('pores'), 'Préoccupations du bilan absentes du profil');
+  assert(row?.goals?.includes('clarify') && row?.goals?.includes('minimize_pores'), 'Objectifs du bilan absents du profil');
+  assert((row?.known_allergies || []).includes('parfum'), 'Allergie déclarée absente du profil');
+  assert(!row?.current_products, 'Le bilan ne doit pas inventer de produits actuels');
+  await shot(ctx, page, '41-bilan-peau-enregistre');
+
+  // Le scan suivant utilise le profil : le résultat affiche le bilan pris en compte.
+  await page.fill('#cosmetic-barcode', '0787734079020');
+  await page.getByRole('button', { name: /Analyser ce produit/ }).click();
+  await page.locator('h2', { hasText: /Paula/i }).first().waitFor({ state: 'visible', timeout: 25_000 });
+  const resultBody = await page.locator('body').innerText();
+  assert(/Profil pris en compte : Peau grasse · sensibilité élevée · Imperfections, Pores/.test(resultBody), 'Le résultat doit indiquer le bilan peau pris en compte');
+  assert(/Score global/.test(resultBody), 'Score global absent');
+  await shot(ctx, page, '42-bilan-peau-scan');
+
+  // Bilan modifiable : le questionnaire est prérempli avec les réponses enregistrées.
+  await page.getByRole('button', { name: 'Modifier mon bilan peau' }).click();
+  await quiz.waitFor({ state: 'visible', timeout: 8_000 });
+  const pressed = await quiz.getByRole('button', { name: /Grasse/ }).getAttribute('aria-pressed');
+  assert(pressed === 'true', 'Le bilan existant doit être prérempli (type de peau Grasse)');
+  await quiz.getByRole('button', { name: 'Fermer' }).click();
+  await quiz.waitFor({ state: 'hidden', timeout: 8_000 });
+
+  ctx.notes.push(
+    'Bilan peau express : compte neuf → 6 questions guidées (une par écran, barre de progression) → revue → profil enregistré (oily/high, acné + pores, allergie parfum), barre « Bilan peau pris en compte », scan local avec badge « Bilan peau : … », réouverture préremplie.',
+  );
   await context.close();
 }
 
@@ -1212,6 +1309,7 @@ const SCENARIOS: Array<{ name: string; run: (ctx: Ctx) => Promise<void> }> = [
   { name: 'public-landing-legal', run: scenarioPublic },
   { name: 'register-profile-routine', run: scenarioRegisterProfileRoutine },
   { name: 'scan-cosmetic', run: scenarioCosmetic },
+  { name: 'bilan-peau-cosmetic', run: scenarioSkinQuiz },
   { name: 'scan-food', run: scenarioFood },
   { name: 'scanner-camera-barcode-detector', run: scenarioScanner },
   { name: 'scan-face-mediapipe', run: scenarioFace },

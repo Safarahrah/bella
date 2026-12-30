@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  ScanBarcode, Camera, Type, Upload, Sparkles, AlertTriangle, CheckCircle2, Info, ShieldAlert, FlaskConical, FileText, History, Trash2, RefreshCw, BookOpen, Microscope, ArrowRight,
+  ScanBarcode, Camera, Type, Upload, Sparkles, AlertTriangle, CheckCircle2, Info, ShieldAlert, FlaskConical, FileText, History, Trash2, RefreshCw, BookOpen, Microscope, ArrowRight, ClipboardList,
 } from 'lucide-react';
 import { api, errMsg, formatDateFR, cx, ApiError } from '@/lib/client';
 import { Alert, Disclaimer, EmptyState, LoadingBlock, PageHeader, ScoreBar, ScoreRing, Spinner } from '@/components/ui';
 import { CameraBarcodeScanner } from '@/components/CameraScanner';
+import { SkinQuiz } from '@/components/SkinQuiz';
+import { profileSummaryShort, type SkinProfileLike } from '@/lib/skin-quiz';
 import { DISCLAIMER_INGREDIENTS } from '@/lib/constants';
 
 interface MatchedIngredient {
@@ -87,6 +89,11 @@ export default function CosmeticScanPage() {
   const [history, setHistory] = useState<ScanRow[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [tabAxis, setTabAxis] = useState<'all' | 'safety' | 'effectiveness' | 'suitability'>('all');
+  const [profile, setProfile] = useState<SkinProfileLike | null>(null);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [quizOpen, setQuizOpen] = useState(false);
+  // Profil réellement utilisé pour le résultat affiché (figé au moment de l'analyse).
+  const [resultProfileShort, setResultProfileShort] = useState('');
   const ocrInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadHistory = useCallback(async () => {
@@ -100,7 +107,18 @@ export default function CosmeticScanPage() {
     }
   }, []);
 
-  useEffect(() => { loadHistory(); }, [loadHistory]);
+  const loadProfile = useCallback(async () => {
+    try {
+      const d = await api<{ profile: SkinProfileLike | null }>('/api/profile');
+      setProfile(d.profile || null);
+    } catch {
+      setProfile(null);
+    } finally {
+      setProfileLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => { loadHistory(); loadProfile(); }, [loadHistory, loadProfile]);
 
   async function analyzeBarcode(codeRaw?: string) {
     const code = (codeRaw ?? barcode).trim();
@@ -108,10 +126,13 @@ export default function CosmeticScanPage() {
       setError('Saisissez un code-barres valide (4 à 32 caractères, chiffres uniquement en général).');
       return;
     }
+    // Un code-barres précédemment introuvable ne doit pas être rattaché à tort à un autre code.
+    setPendingBarcode('');
     setError(''); setMissingProduct(false); setNotice(''); setBusy(true); setTabAxis('all');
     try {
       const d = await api<{ scan: ScanRow; notice?: string }>('/api/scan/cosmetic', { method: 'POST', body: JSON.stringify({ barcode: code }) });
       setResult(d.scan);
+      setResultProfileShort(profileSummaryShort(profile));
       setNotice(d.notice || '');
       setBarcode(code);
       setPendingBarcode('');
@@ -156,6 +177,7 @@ export default function CosmeticScanPage() {
         }),
       });
       setResult(d.scan);
+      setResultProfileShort(profileSummaryShort(profile));
       setNotice(d.notice || '');
       if (pendingBarcode) setBarcode(pendingBarcode);
       setPendingBarcode('');
@@ -217,7 +239,7 @@ export default function CosmeticScanPage() {
         eyebrow="Analyses"
         title="Scanner cosmétique"
         subtitle="Code-barres Open Beauty Facts ou liste INCI : sécurité, efficacité et adéquation à votre profil, avec le détail de chaque point de score."
-        actions={result && <button className="btn btn-secondary" onClick={() => { setResult(null); setNotice(''); setError(''); setMissingProduct(false); setPendingBarcode(''); }}><RefreshCw size={15} /> Nouvelle analyse</button>}
+        actions={result && <button className="btn btn-secondary" onClick={() => { setResult(null); setResultProfileShort(''); setNotice(''); setError(''); setMissingProduct(false); setPendingBarcode(''); }}><RefreshCw size={15} /> Nouvelle analyse</button>}
       />
       {error && (
         <div style={{ marginBottom: 16 }}>
@@ -238,6 +260,51 @@ export default function CosmeticScanPage() {
         </div>
       )}
       {notice && <div style={{ marginBottom: 16 }}><Alert kind="info">{notice}</Alert></div>}
+
+      {profileLoaded && (
+        <section className="card" style={{ marginBottom: 16, ...(profile ? {} : { background: 'var(--mint)', borderColor: '#c2e2d3' }) }} aria-label="Bilan peau">
+          {profile ? (
+            <div className="row-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ minWidth: 0 }}>
+                <div className="eyebrow" style={{ marginBottom: 4 }}>Bilan peau pris en compte</div>
+                <div style={{ fontSize: 15, fontWeight: 700 }}>{profileSummaryShort(profile)}</div>
+                <div className="hint" style={{ marginTop: 3 }}>Le score d’adéquation et les recommandations sont calculés avec ce profil. Modifiable à tout moment.</div>
+              </div>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setQuizOpen((v) => !v)} aria-expanded={quizOpen}>
+                {quizOpen ? 'Fermer le bilan' : 'Modifier mon bilan peau'}
+              </button>
+            </div>
+          ) : (
+            <div className="row-between" style={{ gap: 14, flexWrap: 'wrap' }}>
+              <div style={{ minWidth: 0, flex: '1 1 340px' }}>
+                <div className="eyebrow" style={{ marginBottom: 4 }}>Avant de scanner · Bilan peau express</div>
+                <h2 style={{ fontSize: 21, margin: '0 0 6px' }}>6 questions pour personnaliser l’analyse</h2>
+                <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: 0, lineHeight: 1.55 }}>
+                  Comme un entretien cutané en cabine : type de peau, sensibilité, préoccupations, objectifs, habitudes et précautions. BELLA s’en sert pour évaluer la sécurité, l’efficacité et surtout l’<strong style={{ color: 'var(--ink)' }}>adéquation</strong> de chaque formule à votre peau — aucune photo n’est envoyée.
+                </p>
+              </div>
+              <button type="button" className="btn btn-primary" onClick={() => setQuizOpen((v) => !v)} aria-expanded={quizOpen}>
+                <ClipboardList size={16} /> {quizOpen ? 'Fermer le bilan' : 'Démarrer le bilan peau'}
+              </button>
+            </div>
+          )}
+          {quizOpen && (
+            <SkinQuiz
+              existing={profile}
+              onSaved={(p) => {
+                setProfile(p);
+                setQuizOpen(false);
+                setNotice(
+                  result
+                    ? 'Bilan peau enregistré. Relancez l’analyse pour appliquer votre nouveau profil.'
+                    : 'Bilan peau enregistré : vos analyses suivantes utilisent votre profil (type de peau, sensibilité, préoccupations, précautions).',
+                );
+              }}
+              onCancel={() => setQuizOpen(false)}
+            />
+          )}
+        </section>
+      )}
 
       <div className="grid lg:grid-cols-[1fr_1.3fr] gap-5" style={{ alignItems: 'start' }}>
         <div className="stack" style={{ gap: 16, minWidth: 0 }}>
@@ -340,7 +407,7 @@ export default function CosmeticScanPage() {
             ) : (
               <div className="stack" style={{ gap: 8 }}>
                 {history.slice(0, 8).map((h) => (
-                  <button key={h.id} type="button" onClick={() => { setResult(h); setTabAxis('all'); setNotice(''); setError(''); setMissingProduct(false); setPendingBarcode(''); }}
+                  <button key={h.id} type="button" onClick={() => { setResult(h); setResultProfileShort(''); setTabAxis('all'); setNotice(''); setError(''); setMissingProduct(false); setPendingBarcode(''); }}
                     className="row-between" style={{ width: '100%', textAlign: 'left', background: result?.id === h.id ? '#eef6f1' : '#fff', border: '1px solid var(--line)', borderRadius: 14, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit' }}>
                     <span style={{ minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 13.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.product_snapshot?.brand ? `${h.product_snapshot.brand} · ` : ''}{h.product_snapshot?.name || 'Produit'}</span>
@@ -376,6 +443,11 @@ export default function CosmeticScanPage() {
                       <span className="badge badge-muted">Reconnaissance {Math.round((a.coverage || 0) * 100)} %</span>
                       {result.barcode && <span className="badge badge-muted">{result.barcode}</span>}
                     </div>
+                    {resultProfileShort && (
+                      <div style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 8, overflowWrap: 'anywhere' }}>
+                        Profil pris en compte : <strong style={{ color: 'var(--ink)' }}>{resultProfileShort}</strong>
+                      </div>
+                    )}
                     <p style={{ fontSize: 14, margin: 0, color: '#33423b' }}>{a.headline}</p>
                     {result.product_id && (
                       <div className="row" style={{ gap: 8, marginTop: 10 }}>
