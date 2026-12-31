@@ -52,6 +52,7 @@ export const cosmeticScanSchema = z
     productName: z.string().trim().max(200).optional(),
     brand: z.string().trim().max(120).optional(),
     category: z.enum(['cleanser', 'moisturizer', 'sunscreen', 'treatment', 'eye', 'toner', 'mask', 'other']).optional(),
+    identitySource: z.enum(['open_beauty_facts', 'upcitemdb']).optional(),
   })
   .refine((v) => !!v.barcode || !!v.inciText, { message: 'Fournissez un code-barres ou une liste INCI.' });
 

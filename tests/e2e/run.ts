@@ -258,6 +258,29 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   const u = await createApiUser('cosmetic');
   await useSession(context, u.client.cookie);
 
+  // Cache UPCitemdb préparé pour un E2E déterministe et économe en quota :
+  // - 3660005099675 : absence valide (déjà vérifiée sur l'API réelle) ;
+  // - 810141910225 : produit réel identifié (titre + marque connus), sans liste INCI.
+  const upcSeed: Array<[string, 'hit' | 'miss', Record<string, unknown>]> = [
+    ['3660005099675', 'miss', { total: 0 }],
+    ['810141910225', 'hit', { title: 'Advanced Clinicals 10% Glycolic Acid Lactic Acid Exfoliating Body Cream 16 oz (454 g)', brand: 'Advanced Clinicals' }],
+  ];
+  for (const [code, status, payload] of upcSeed) {
+    await dbQuery(
+      `INSERT INTO upcitemdb_cache (cache_key, query, status, http_status, payload, fetched_at, expires_at)
+       VALUES ($1, $2, $3, 200, $4::jsonb, now(), now() + interval '1 day')
+       ON CONFLICT (cache_key) DO UPDATE SET status = EXCLUDED.status, http_status = 200, payload = EXCLUDED.payload, fetched_at = now(), expires_at = now() + interval '1 day'`,
+      [`upcitemdb:${code}`, code, status, JSON.stringify(payload)],
+    );
+    // Absence valide Open Beauty Facts (404 déjà vérifié sur l'API réelle) pour éviter tout appel réseau.
+    await dbQuery(
+      `INSERT INTO obf_cache (cache_key, kind, query, status, http_status, payload, fetched_at, expires_at, last_error)
+       VALUES ($1, 'product', $2, 'miss', 404, '{"status":0}'::jsonb, now(), now() + interval '1 day', NULL)
+       ON CONFLICT (cache_key) DO UPDATE SET status = 'miss', http_status = 404, payload = '{"status":0}'::jsonb, fetched_at = now(), expires_at = now() + interval '1 day', last_error = NULL`,
+      [`product:${code}`, code],
+    );
+  }
+
   await page.goto(`${ctx.base}/scan/cosmetic`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#cosmetic-barcode', { timeout: 15_000 });
   // Attendre la fin de l'hydratation (le bilan peau chargé confirme que React a pris la main).
@@ -275,10 +298,11 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   assert(/moteur cosmetic-rules-v1/.test(body1), 'Version du moteur cosmétique absente');
   await shot(ctx, page, '08-cosmetic-barcode');
 
-  // 1b) Code-barres absent d'Open Beauty Facts (3660005099675) : 404 explicite + photo/INCI manuelle
+  // 1b) Code-barres absent du catalogue local, d'Open Beauty Facts ET d'UPCitemdb (3660005099675) :
+  //     404 explicite (seule une absence valide de toutes les sources donne « introuvable ») + photo/INCI manuelle
   await page.fill('#cosmetic-barcode', '3660005099675');
   await page.getByRole('button', { name: /Analyser ce produit/ }).click();
-  await waitText(page, 'Produit introuvable dans Open Beauty Facts', 25_000);
+  await waitText(page, 'Produit introuvable', 25_000);
   const manualBtn = page.getByRole('button', { name: /Saisir la liste INCI à la main/ });
   await manualBtn.waitFor({ state: 'visible', timeout: 10_000 });
   const photoBtn = page.getByRole('button', { name: /Photographier la liste des ingrédients/ });
@@ -315,6 +339,28 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   assert(/Mica/.test(unknownText), 'Les ingrédients non reconnus doivent être listés');
   await shot(ctx, page, '09-cosmetic-inci');
 
+  // 2b) Code-barres absent d'Open Beauty Facts mais identifié par UPCitemdb (810141910225) :
+  //     « Produit identifié » + source + demande de photo de la liste INCI (aucun scan consommé).
+  await page.getByRole('tab', { name: /Code-barres/ }).click();
+  await page.fill('#cosmetic-barcode', '810141910225');
+  await page.getByRole('button', { name: /Analyser ce produit/ }).click();
+  await waitText(page, 'Produit identifié', 25_000);
+  await waitText(page, 'UPCitemdb', 5_000);
+  const bodyId = await page.locator('body').innerText();
+  assert(/Advanced Clinicals/i.test(bodyId), 'Le nom fourni par UPCitemdb doit être affiché');
+  assert(/Photographier la liste INCI/.test(bodyId), 'La photo de la liste INCI doit être demandée après identification');
+  assert(!/Score global/.test(bodyId), 'Aucune analyse ne doit être produite sans liste INCI vérifiée');
+  await shot(ctx, page, '08c-cosmetic-upcitemdb-identifie');
+  await page.getByRole('button', { name: /Saisir la liste INCI à la main/ }).click();
+  await page.waitForSelector('#cosmetic-inci', { timeout: 5000 });
+  const namePrefill = await page.inputValue('#cosmetic-name');
+  const brandPrefill = await page.inputValue('#cosmetic-brand');
+  assert(/Advanced Clinicals/i.test(namePrefill), 'Le nom identifié doit préremplir le formulaire INCI');
+  assert(brandPrefill === 'Advanced Clinicals', 'La marque identifiée doit préremplir le formulaire INCI');
+  // Nouvelle analyse pour repartir sans code-barres en attente (aucun quota consommé par l'identification).
+  await page.getByRole('button', { name: /Nouvelle analyse/ }).click();
+  await page.getByRole('tab', { name: /Liste INCI/ }).click();
+
   // 3) Liste sans aucun ingrédient reconnu → analyse impossible (pas de score trompeur)
   await page.fill('#cosmetic-name', 'ITEST Liste inconnue E2E');
   await page.fill('#cosmetic-inci', 'Zzzxq1, Qqqwv2, Vvbnm3');
@@ -327,7 +373,7 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   await page.getByRole('button', { name: /Analyser cette formule/ }).click();
   await waitText(page, /Quota atteint/i, 20_000);
   await shot(ctx, page, '11-cosmetic-quota');
-  ctx.notes.push('Cosmétique : code-barres local, INCI reconnue (86 %), INCI inconnue (« Analyse impossible »), 4e analyse bloquée par le quota (message affiché).');
+  ctx.notes.push('Cosmétique : code-barres local, code absent des trois sources (3660005099675) → INCI vérifiée enregistrée, code identifié via UPCitemdb (810141910225) → « Produit identifié » + source + demande INCI + préremplissage, INCI reconnue (86 %), INCI inconnue (« Analyse impossible »), 4e analyse bloquée par le quota (message affiché).');
   await context.close();
 }
 

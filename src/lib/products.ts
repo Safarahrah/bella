@@ -1,7 +1,7 @@
 import { query, queryOne } from './db';
 import { parseInciList } from './inci';
 import { analyzeCosmetic, type AnalysisProfile, type CosmeticAnalysis } from './engine/cosmetic';
-import { guessCategory, stepForCategory, type ProductCategory } from './product-mapping';
+import { guessCategory, sourceLabel, stepForCategory, type ProductCategory } from './product-mapping';
 import {
   getObfClient,
   normalizeBarcode,
@@ -13,6 +13,12 @@ import {
   type ProductMergeTarget,
   OBF_FALLBACK_NAME,
 } from './obf';
+import {
+  friendlyUpcItemDbError,
+  getUpcItemDbClient,
+  type UpcItemDbClient,
+  type UpcItemDbLookupResult,
+} from './upcitemdb';
 
 export { guessCategory, stepForCategory };
 export { PRODUCT_CATEGORIES, CATEGORY_LABELS, sourceLabel } from './product-mapping';
@@ -88,7 +94,10 @@ export interface SaveProductInput {
 export async function saveProduct(input: SaveProductInput): Promise<Product> {
   const ingredients = parseInciList(input.inciText);
   const isManual = input.source === 'manual';
-  const manualFields = isManual ? [...MANUAL_PROTECTED_FIELDS] : [];
+  // Produit identifié via UPCitemdb puis INCI vérifiée par l'utilisateur : les champs restent protégés
+  // face aux synchronisations Open Beauty Facts, comme une fiche manuelle.
+  const isProtected = isManual || input.source === 'upcitemdb';
+  const manualFields = isProtected ? [...MANUAL_PROTECTED_FIELDS] : [];
   const dataStatus: ProductDataStatus = isManual ? 'manual' : input.inciText.trim().length >= 10 ? 'complete' : 'missing_inci';
   const rows = await query<Product>(
     `INSERT INTO products (barcode, name, brand, category, routine_step, product_type, inci_text, ingredients, image_url, source, source_url, data_status, manual_fields, last_fetched_at, last_synced_at)
@@ -99,7 +108,7 @@ export async function saveProduct(input: SaveProductInput): Promise<Product> {
        inci_text = EXCLUDED.inci_text, ingredients = EXCLUDED.ingredients,
        image_url = EXCLUDED.image_url, source = EXCLUDED.source, source_url = EXCLUDED.source_url,
        data_status = EXCLUDED.data_status,
-       manual_fields = CASE WHEN EXCLUDED.source = 'manual' THEN EXCLUDED.manual_fields ELSE products.manual_fields END,
+       manual_fields = CASE WHEN EXCLUDED.source IN ('manual', 'upcitemdb') THEN EXCLUDED.manual_fields ELSE products.manual_fields END,
        last_fetched_at = now(), last_synced_at = now()
      RETURNING *`,
     [
@@ -328,8 +337,26 @@ export type CosmeticLookupOutcome =
       obf?: ObfMappedProduct;
     }
   | { status: 'incomplete'; pending: Product; obf: ObfMappedProduct; notice: string; fromCache: boolean; obfSource: 'cache' | 'open_beauty_facts' }
-  | { status: 'not_found'; message: string; fromCache?: boolean; obfSource?: 'cache' | 'open_beauty_facts' }
-  | { status: 'error'; message: string; kind: string; httpStatus: number | null; fromCache?: boolean; obfSource?: 'cache' | 'open_beauty_facts' };
+  | {
+      status: 'identified';
+      barcode: string;
+      name: string;
+      brand: string;
+      source: 'upcitemdb';
+      sourceLabel: string;
+      notice: string;
+      fromCache: boolean;
+    }
+  | { status: 'not_found'; message: string; fromCache?: boolean; obfSource?: 'cache' | 'open_beauty_facts'; upcSource?: 'cache' | 'upcitemdb' }
+  | { status: 'error'; message: string; kind: string; httpStatus: number | null; fromCache?: boolean; obfSource?: 'cache' | 'open_beauty_facts'; upcSource?: 'cache' | 'upcitemdb' };
+
+export interface CosmeticLookupOptions {
+  client?: Pick<ObfClient, 'lookupProduct'>;
+  upcClient?: Pick<UpcItemDbClient, 'lookup'>;
+  getExisting?: (code: string) => Promise<Product | null>;
+  /** Désactive l'écriture dans obf_sync_runs (tests unitaires sans base de données). */
+  recordSync?: boolean;
+}
 
 function pendingFromObf(obf: ObfMappedProduct): Product {
   return {
@@ -355,21 +382,22 @@ function pendingFromObf(obf: ObfMappedProduct): Product {
 }
 
 /**
- * Recherche détaillée par code-barres.
+ * Recherche détaillée par code-barres : catalogue local → Open Beauty Facts → UPCitemdb (dernier recours).
  * - Fiche locale avec INCI suffisante : réponse immédiate, aucun appel réseau.
  * - Sinon : cache OBF puis API v2, import/mise à jour contrôlée, journalisation.
  * - Produit connu d'OBF mais sans INCI : fiche « incomplète » (non analysable).
- * - Erreur/limite de débit : repli sur la fiche locale si elle existe, sinon erreur explicite.
+ * - Absent d'OBF : UPCitemdb (essai gratuit) fournit uniquement titre + marque pour demander la photo INCI.
+ * - Une erreur ou une limite atteinte n'est jamais assimilée à une absence de produit.
  */
 export async function lookupCosmeticBarcodeOutcome(
   barcode: string,
-  opts: { client?: ObfClient } = {},
+  opts: CosmeticLookupOptions = {},
 ): Promise<CosmeticLookupOutcome> {
   const clean = normalizeBarcode(barcode);
   if (clean.length < 4 || clean.length > 32) {
     return { status: 'not_found', message: 'Code-barres invalide. Saisissez la liste INCI manuellement.' };
   }
-  const existing = await getProductByBarcode(clean);
+  const existing = opts.getExisting ? await opts.getExisting(clean) : await getProductByBarcode(clean);
   if (existing && existing.inci_text && existing.inci_text.length > 20) {
     return {
       status: 'found',
@@ -381,14 +409,16 @@ export async function lookupCosmeticBarcodeOutcome(
     };
   }
 
+  const recordRun: typeof recordObfSyncRun = opts.recordSync === false
+    ? async () => undefined
+    : recordObfSyncRun;
   const client = opts.client ?? getObfClient();
   const res = await client.lookupProduct(clean);
 
   if (res.status === 'found') {
     const fromCache = res.source === 'cache';
-    const cacheNote = fromCache ? 'cache ' : '';
     if (res.product.inciText.length < 10) {
-      await recordObfSyncRun({
+      await recordRun({
         mode: 'barcode', query: clean, status: 'partial', fetched: 1, skipped: 1,
         details: { reason: 'missing_inci', source: res.source },
       });
@@ -403,13 +433,13 @@ export async function lookupCosmeticBarcodeOutcome(
         status: 'incomplete',
         pending: pendingFromObf(res.product),
         obf: res.product,
-        notice: 'Fiche Open Beauty Facts trouvée, mais sans liste INCI : impossible de l’analyser. Saisissez la liste INCI manuellement.',
+        notice: 'Produit identifié via Open Beauty Facts, mais sans liste INCI : pour l’analyser, photographiez la liste INCI au dos du produit ou saisissez-la, vérifiez-la puis enregistrez-la.',
         fromCache,
         obfSource: res.source,
       };
     }
     const out = await importObfProduct(res.product, existing);
-    await recordObfSyncRun({
+    await recordRun({
       mode: 'barcode', query: clean, status: 'success', fetched: 1,
       imported: out.action === 'imported' ? 1 : 0,
       updated: out.action === 'updated' ? 1 : 0,
@@ -429,7 +459,7 @@ export async function lookupCosmeticBarcodeOutcome(
 
   if (res.status === 'not_found') {
     if (res.source !== 'cache') {
-      await recordObfSyncRun({ mode: 'barcode', query: clean, status: 'success', fetched: 1, skipped: 1, details: { reason: 'not_found' } });
+      await recordRun({ mode: 'barcode', query: clean, status: 'success', fetched: 1, skipped: 1, details: { reason: 'not_found' } });
     }
     if (existing) {
       return {
@@ -438,35 +468,80 @@ export async function lookupCosmeticBarcodeOutcome(
         imported: false, fromCache: res.source === 'cache',
       };
     }
-    return {
-      status: 'not_found',
-      message: 'Produit introuvable dans Open Beauty Facts. Vous pouvez saisir la liste INCI manuellement.',
-      fromCache: res.source === 'cache',
-      obfSource: res.source,
-    };
-  }
-
-  // Erreur réseau, HTTP, JSON, limite de débit ou délai dépassé.
-  if (res.source !== 'cache') {
-    await recordObfSyncRun({
+  } else if (res.source !== 'cache') {
+    // Erreur réseau, HTTP, JSON, limite de débit ou délai dépassé côté Open Beauty Facts.
+    await recordRun({
       mode: 'barcode', query: clean, status: 'error', fetched: 0, failed: 1,
       details: { errorKind: res.errorKind, httpStatus: res.httpStatus },
     });
+    if (existing) {
+      return {
+        status: 'found', product: existing, analysisSource: existing.source,
+        notice: 'Open Beauty Facts indisponible ; analyse basée sur la fiche locale.',
+        imported: false, fromCache: false,
+      };
+    }
   }
-  if (existing) {
-    return {
-      status: 'found', product: existing, analysisSource: existing.source,
-      notice: 'Open Beauty Facts indisponible ; analyse basée sur la fiche locale.',
-      imported: false, fromCache: false,
+
+  // Dernier recours : UPCitemdb, serveur uniquement, titre + marque seulement (jamais la description).
+  const upcClient = opts.upcClient ?? getUpcItemDbClient();
+  let upcRes: UpcItemDbLookupResult;
+  try {
+    upcRes = await upcClient.lookup(clean);
+  } catch {
+    upcRes = {
+      status: 'error', code: clean, source: 'upcitemdb', errorKind: 'network', httpStatus: null,
+      message: friendlyUpcItemDbError('network'), cached: false,
     };
   }
+
+  if (upcRes.status === 'identified') {
+    return {
+      status: 'identified',
+      barcode: clean,
+      name: upcRes.product.name,
+      brand: upcRes.product.brand,
+      source: 'upcitemdb',
+      sourceLabel: sourceLabel('upcitemdb'),
+      notice: 'Produit identifié via UPCitemdb (nom et marque uniquement). Pour l’analyser, photographiez la liste INCI au dos du produit, vérifiez-la puis enregistrez-la.',
+      fromCache: upcRes.source === 'cache',
+    };
+  }
+
+  if (res.status === 'not_found' && upcRes.status === 'not_found') {
+    return {
+      status: 'not_found',
+      message: 'Produit introuvable dans le catalogue local, Open Beauty Facts et UPCitemdb. Vous pouvez saisir la liste INCI manuellement.',
+      fromCache: res.source === 'cache' && upcRes.source === 'cache',
+      obfSource: res.source,
+      upcSource: upcRes.source,
+    };
+  }
+
+  if (res.status === 'error') {
+    const obfMsg = res.message.replace(/[.\s]+$/, '');
+    const upcDetail = upcRes.status === 'error' ? upcRes.message.replace(/[.\s]+$/, '') : 'produit absent de la base de secours';
+    return {
+      status: 'error',
+      message: `Recherche indisponible : ${obfMsg}. Recherche de secours UPCitemdb indisponible : ${upcDetail}. Vous pouvez saisir la liste INCI manuellement.`,
+      kind: upcRes.status === 'error' && upcRes.errorKind === 'rate_limited' ? 'rate_limited' : res.errorKind,
+      httpStatus: (upcRes.status === 'error' ? upcRes.httpStatus : null) ?? res.httpStatus,
+      fromCache: false,
+      obfSource: res.source,
+      upcSource: upcRes.status === 'error' ? upcRes.source : upcRes.source,
+    };
+  }
+
+  // Ici : OBF a répondu une absence valide, mais UPCitemdb a échoué ou atteint sa limite.
+  const upcError = upcRes as Extract<UpcItemDbLookupResult, { status: 'error' }>;
   return {
     status: 'error',
-    message: res.message,
-    kind: res.errorKind,
-    httpStatus: res.httpStatus,
-    fromCache: res.source === 'cache',
+    message: `Produit absent d’Open Beauty Facts, mais la recherche de secours UPCitemdb a échoué : ${upcError.message.replace(/[.\s]+$/, '')}.`,
+    kind: upcError.errorKind,
+    httpStatus: upcError.httpStatus,
+    fromCache: false,
     obfSource: res.source,
+    upcSource: upcError.source,
   };
 }
 

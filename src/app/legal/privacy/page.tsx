@@ -5,14 +5,14 @@ export const metadata: Metadata = { title: 'Confidentialité et données' };
 
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Confidentialité & données" subtitle="Dernière mise à jour : 27 décembre 2026. Une approche lisible : ce que nous stockons, pourquoi, où, combien de temps et comment vous gardez la main.">
+    <LegalShell title="Confidentialité & données" subtitle="Dernière mise à jour : 30 décembre 2026. Une approche lisible : ce que nous stockons, pourquoi, où, combien de temps et comment vous gardez la main.">
       <h2>1. Données que vous nous confiez</h2>
       <ul>
         <li><strong>Compte :</strong> adresse e-mail, nom, mot de passe haché (scrypt) si vous vous connectez par e-mail, rôle, dates de connexion.</li>
         <li><strong>Connexion Google (facultative) :</strong> si vous utilisez « Continuer avec Google », Google nous confirme votre identité vérifiée : identifiant de compte Google (sub), adresse e-mail vérifiée, nom et, le cas échéant, URL de photo de profil publique. Ces informations sont conservées avec votre compte pour permettre la connexion. BELLA ne reçoit et ne stocke aucun jeton d’accès ou de rafraîchissement Google et n’accède à aucune autre donnée Google (Gmail, contacts, fichiers, etc.). Vous pouvez continuer à supprimer votre compte à tout moment.</li>
         <li><strong>Profil de peau :</strong> type de peau, sensibilité, préoccupations, objectifs, habitudes, préférences, allergies déclarées, grossesse/allaitement, ingrédients à éviter, notes libres.</li>
         <li><strong>Photos et scans :</strong> photos de visage que vous choisissez de scanner, indicateurs calculés, qualité de photo, résumé, métadonnées du modèle. Les photos sont réencodées (suppression EXIF/GPS), chiffrées au repos et ne quittent pas votre navigateur pour l’analyse.</li>
-        <li><strong>Analyses produits :</strong> codes-barres, listes INCI, fiches Open Beauty Facts / Open Food Facts, scores et explications.</li>
+        <li><strong>Analyses produits :</strong> codes-barres, listes INCI, fiches Open Beauty Facts / Open Food Facts, identifications UPCitemdb (titre et marque uniquement, sans composition), scores et explications.</li>
         <li><strong>Suivi :</strong> journal cutané, habitudes cochées, rappels, notifications, conversations avec l’assistant IA.</li>
         <li><strong>Facturation :</strong> identifiants Stripe, plan, statut, historique de paiements. Les données de carte ne transitent jamais par BELLA.</li>
       </ul>
@@ -28,6 +28,7 @@ export default function PrivacyPage() {
         <li><strong>Hébergement de l’instance :</strong> l’éditeur de l’instance sur laquelle vous êtes inscrit (base PostgreSQL, stockage des fichiers chiffrés).</li>
         <li><strong>Google (Google Identity Services / OAuth 2.0) :</strong> uniquement si vous choisissez « Continuer avec Google », pour vérifier votre identité et votre adresse e-mail. Aucune donnée de profil, de santé ou de scan ne lui est transmise.</li>
         <li><strong>Open Beauty Facts / Open Food Facts :</strong> lors d’une recherche par code-barres, le code-barres est envoyé à ces bases ouvertes. Aucune donnée de profil n’est envoyée.</li>
+        <li><strong>UPCitemdb :</strong> si le code-barres n’est connu ni du catalogue local ni d’Open Beauty Facts, il est envoyé côté serveur à UPCitemdb (essai gratuit, 100 recherches par jour au maximum) pour obtenir uniquement un titre et une marque. La description, les images et les offres ne sont pas utilisées. Aucune donnée de profil, de santé ou de scan n’est transmise ; les erreurs et limites de requêtes ne sont jamais mises en cache.</li>
         <li><strong>Fournisseur d’IA :</strong> Ollama local (par défaut, aucune donnée ne quitte le serveur de l’instance) ou, si l’administrateur le configure, Gemini ou OpenAI. Dans ce dernier cas, le résumé du profil et les messages de la conversation sont transmis au fournisseur.</li>
         <li><strong>Stripe :</strong> lorsque les paiements sont activés, Stripe reçoit votre e-mail et les informations de facturation nécessaires.</li>
         <li><strong>Resend :</strong> si configuré, pour l’envoi d’e-mails transactionnels et de rappels.</li>
@@ -43,7 +44,7 @@ export default function PrivacyPage() {
         <li>Journaux d’audit sans contenu sensible ; adresses IP hachées avec un secret serveur.</li>
       </ul>
       <h2>6. Durée de conservation</h2>
-      <p>Vos données sont conservées tant que votre compte est actif. Les sessions expirent après 14 jours. Les données de cache Open Food Facts sont rafraîchies après 30 jours. La suppression du compte efface immédiatement les données applicatives et les fichiers chiffrés ; les journaux d’audit peuvent être conservés sous forme pseudonymisée (identifiant utilisateur mis à NULL) à des fins de sécurité.</p>
+      <p>Vos données sont conservées tant que votre compte est actif. Les sessions expirent après 14 jours. Les caches de recherche (Open Food Facts, Open Beauty Facts, UPCitemdb) sont rafraîchis selon leur durée de validité (30 jours pour les fiches produits, 24 heures pour les absences). La suppression du compte efface immédiatement les données applicatives et les fichiers chiffrés ; les journaux d’audit peuvent être conservés sous forme pseudonymisée (identifiant utilisateur mis à NULL) à des fins de sécurité.</p>
       <h2>7. Vos droits</h2>
       <ul>
         <li><strong>Accès et portabilité :</strong> export JSON complet depuis Paramètres → Données (ou via l’API).</li>

@@ -35,7 +35,7 @@ Alternative développement : `npm run dev`.
 - Démo : `demo@bella.local` / `DemoBELLA!2026`.
 - Seed : 70 ingrédients, 19 produits Open Beauty Facts. Le compte démo et l'admin ne sont jamais supprimés par les tests.
 
-## 2. Variables d'environnement (29)
+## 2. Variables d'environnement (33)
 
 | Variable | Rôle | Défaut / remarque |
 |---|---|---|
@@ -55,6 +55,10 @@ Alternative développement : `npm run dev`.
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Fournisseur OpenAI-compatible | vide ; défaut `https://api.openai.com/v1`, `gpt-4o-mini` |
 | `OBF_BASE_URL` | Base de l'API Open Beauty Facts | `https://world.openbeautyfacts.org` (données ODbL 1.0) |
 | `OBF_TIMEOUT_MS` | Délai maximal d'un appel OBF | `12000` ms ; les erreurs sont mises en cache temporairement |
+| `OBF_CONTACT`, `OBF_USER_AGENT` | Contact de l'en-tête `User-Agent` OBF (ou en-tête complet) | `dev@bella.local` ; renseigner un vrai contact en production |
+| `UPCITEMDB_CONTACT` | Contact de l'en-tête `User-Agent` UPCitemdb (nom de l'application + contact) | vide → repli `OBF_CONTACT`, puis `dev@bella.local` ; renseigner un vrai contact en production |
+| `UPCITEMDB_TIMEOUT_MS` | Délai maximal d'un appel UPCitemdb | `10000` ms |
+| `UPCITEMDB_BASE_URL`, `UPCITEMDB_USER_AGENT` | Optionnels : base de l'API d'essai UPCitemdb et en-tête complet | `https://api.upcitemdb.com/prod/trial` ; aucune clé API requise (essai gratuit, 100 requêtes/jour par IP) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe (test uniquement) | vides → facturation désactivée |
 | `STRIPE_PRICE_PLUS_MONTHLY`, `STRIPE_PRICE_PRO_MONTHLY` | Identifiants de prix | vides |
 | `RESEND_API_KEY`, `EMAIL_FROM` | E-mails transactionnels | vide → outbox `skipped_not_configured` |
@@ -72,8 +76,10 @@ Variables lues par le harnais de test : `TEST_BASE_URL` (réutiliser un serveur 
 - Migrations : `npm run db:migrate` (idempotent, table `schema_migrations`). La migration `002_open_beauty_facts.sql` est strictement additive : colonnes de provenance/statut sur `products` (19 produits seed passés en `data_status='partial'`), tables `obf_cache`, `obf_sync_runs`, `routine_products`, `product_feedback`. Elle a été appliquée sur la base locale `bella` (port 5433) après autorisation ; aucune migration destructive ni aucune donnée supprimée.
 - Migration `003_google_oauth.sql` (strictement additive et idempotente, appliquée sur la base locale après autorisation explicite) : table `oauth_accounts` (liaison `user_id` → `users(id)` `ON DELETE CASCADE`, `provider='google'`, `provider_account_id`, `email`, `email_verified`, `name`, `avatar_url`, horodatages ; contraintes uniques `(provider, provider_account_id)` et `(user_id, provider)`). Aucun jeton d'accès ou de rafraîchissement Google n'est stocké. Un compte créé uniquement via Google porte le marqueur `users.password_hash = '!google-oauth'` (jamais un hash valide : `verifyPassword` le refuse toujours). La migration doit être appliquée (`npm run db:migrate`) sur toute base cible avant d'activer la connexion Google.
 - Migration `004_face_scans_single_scan.sql` (appliquée en local puis sur Neon avant déploiement du code correspondant) : ajoute `files.enc_data bytea` (octets chiffrés des photos stockés en base, compatible avec le système de fichiers éphémère de Vercel ; la lecture retombe sur le disque pour d'anciens fichiers), déduplique d'éventuelles lignes `face_scans` par `user_id` (conserve la plus récente) et pose la contrainte unique `face_scans_user_id_unique (user_id)` utilisée par l'upsert `ON CONFLICT (user_id)` du scan visage. **À appliquer avant de déployer** : sans la contrainte, l'enregistrement d'un scan échoue.
+- Migration `005_upcitemdb_cache.sql` (strictement additive et idempotente, appliquée en local puis sur Neon) : table `upcitemdb_cache` (clé `cache_key`, `query`, `status` limité à `hit`/`miss`, `http_status`, `payload` JSONB, `fetched_at`, `expires_at`, index sur `expires_at`). Seuls les produits identifiés (titre + marque uniquement, TTL 30 jours) et les absences valides (TTL 24 heures) y sont écrits ; **aucune erreur ni limite de débit n'est mise en cache**. **À appliquer avant de déployer** le code qui interroge UPCitemdb.
 - Seed : `npm run db:seed` (idempotent, ne supprime rien).
 - Open Beauty Facts : aucune clé API n'est requise ; l'API publique est soumise à des limites de débit (HTTP 429) gérées par le cache `obf_cache` et le respect de `Retry-After`. En cas d'indisponibilité, BELLA se replie sur le catalogue local sans bloquer les scans.
+- UPCitemdb (essai gratuit, **strictement serveur**, dernier recours après le catalogue local et Open Beauty Facts) : aucune clé API n'est requise ; l'offre gratuite est limitée à **100 requêtes/jour par IP**. Seuls `title` et `brand` sont lus (jamais `description`, `images` ou `offers`) ; HTTP 429, `EXCEED_LIMIT`, `TOO_FAST`, timeout, erreur réseau ou JSON invalide renvoient une erreur 503 explicite (jamais « produit introuvable ») et ne sont jamais mis en cache. Les résultats positifs et absences valides sont mis en cache dans `upcitemdb_cache` pour préserver le quota ; renseigner `UPCITEMDB_CONTACT` (ou `OBF_CONTACT`) avec un vrai contact en production. En cas d'échec ou de limite atteinte, la saisie manuelle/photo INCI reste proposée.
 - Obligations ODbL : conserver l'attribution « Open Beauty Facts » et l'URL source (déjà fait par BELLA), et partager à l'identique toute base dérivée redistribuée. Voir `/legal/sources`.
 - `npm run db:reset` est **destructif** et réservé au développement.
 - Sauvegarde recommandée avant toute montée de version :
@@ -115,6 +121,12 @@ Variables lues par le harnais de test : `TEST_BASE_URL` (réutiliser un serveur 
 - [ ] Vérifier `GET /api/health` → `checks.googleOAuthConfigured === true` et `checks.authSecretConfigured === true`.
 - [ ] Rejouer un vrai parcours « Continuer avec Google » (nouveau compte puis compte existant), la déconnexion, la suppression d'un compte Google-only, et vérifier `/login?oauth=indisponible` quand les identifiants sont absents.
 - [ ] Sans identifiants, le bouton reste affiché et redirige vers `/login?oauth=indisponible` avec un message clair (comportement voulu, vérifié en local).
+
+### Recherche produit (Open Beauty Facts / UPCitemdb)
+- [ ] Appliquer la migration `005_upcitemdb_cache.sql` (`npm run db:migrate`) sur la base cible **avant** de déployer le code qui interroge UPCitemdb.
+- [ ] Renseigner `UPCITEMDB_CONTACT` (ou `OBF_CONTACT`) avec un vrai contact pour l'en-tête `User-Agent` ; ne jamais exposer UPCitemdb côté client (appels serveur uniquement, aucune clé API).
+- [ ] Vérifier le quota d'essai gratuit (100 requêtes/jour par IP) et surveiller les 503 `rate_limited` ; la saisie manuelle/photo INCI reste le secours.
+- [ ] Vérifier qu'aucune description, image ou offre UPCitemdb n'est enregistrée : seuls `title` et `brand` sont conservés, et l'INCI n'est enregistrée dans `products` qu'après photo/saisie et vérification par l'utilisateur.
 
 ### Tâches planifiées et e-mails
 - [ ] Planifier un appel quotidien à `POST /api/cron/notifications` (ou GET) avec `Authorization: Bearer $CRON_SECRET` (cron, Task Scheduler, service de cron cloud).
@@ -228,7 +240,7 @@ Constat (27/12/2026) : sur le déploiement Vercel `bella-blue-one.vercel.app`, l
    Remove-Item Env:DATABASE_URL, Env:ALLOW_REMOTE_MIGRATE
    ```
 
-   Garde-fou (`scripts/migrate.ts` + `src/lib/db-target.ts`) : n'affiche que le type de cible (jamais l'URL, l'hôte ni un identifiant) ; refuse une cible distante sans `ALLOW_REMOTE_MIGRATE=1` ; refuse `ALLOW_REMOTE_MIGRATE=1` si la cible effective est locale (`127.0.0.1`/`localhost`) ; refuse si `DATABASE_URL` ne provient pas de l'environnement (dotenv ne remplace jamais une variable existante, contrôle explicite) ou si SSL n'est pas demandé. Sortie attendue : `[migrate] cible distante (hors réseau local), SSL demandé, URL issue de l'environnement — OK`, puis `+ 001_init.sql appliquée`, `+ 002_open_beauty_facts.sql appliquée`, `+ 003_google_oauth.sql appliquée`, `+ 004_face_scans_single_scan.sql appliquée`, `Migrations terminées.`
+   Garde-fou (`scripts/migrate.ts` + `src/lib/db-target.ts`) : n'affiche que le type de cible (jamais l'URL, l'hôte ni un identifiant) ; refuse une cible distante sans `ALLOW_REMOTE_MIGRATE=1` ; refuse `ALLOW_REMOTE_MIGRATE=1` si la cible effective est locale (`127.0.0.1`/`localhost`) ; refuse si `DATABASE_URL` ne provient pas de l'environnement (dotenv ne remplace jamais une variable existante, contrôle explicite) ou si SSL n'est pas demandé. Sortie attendue : `[migrate] cible distante (hors réseau local), SSL demandé, URL issue de l'environnement — OK`, puis `+ 001_init.sql appliquée`, `+ 002_open_beauty_facts.sql appliquée`, `+ 003_google_oauth.sql appliquée`, `+ 004_face_scans_single_scan.sql appliquée`, `+ 005_upcitemdb_cache.sql appliquée`, `Migrations terminées.`
 4. **Redéployer** après ajout de `DATABASE_URL` : une variable ajoutée dans Vercel ne s'applique pas au déploiement existant (push sur `main` ou bouton *Redeploy*).
 5. **Vérifier** : `GET https://<domaine-vercel>/api/health` → `200`, `checks.database: true`, `googleOAuthConfigured: true`, `authSecretConfigured: true`, `encryptionAvailable: true`, puis un vrai parcours « Continuer avec Google » (nouveau compte → `/profile?bienvenue=1`, déconnexion, reconnexion) et un enregistrement de scan visage (1 ligne dans `face_scans`, photo lisible via `/api/files/<id>`).
 6. **SSL et pooling** : `pg@8.23.1` avec `Pool` (max 10 par instance) ; l'URL Neon contient `sslmode=require` (traité comme `verify-full` par `pg`) ; si une URL distante n'a ni `sslmode` ni `ssl`, `src/lib/db.ts` active TLS avec vérification du certificat (`buildPoolConfig`). `pool.on('error')` journalise seulement le message (sans URL).
@@ -242,6 +254,7 @@ Constat (27/12/2026) : sur le déploiement Vercel `bella-blue-one.vercel.app`, l
 - Les tests E2E nécessitent un navigateur Chromium/Edge installé (`E2E_BROWSER_PATH`).
 - Le premier chargement du modèle MediaPipe dépend d'Internet (téléchargement initial) ; ensuite il est servi localement.
 - Open Beauty Facts : service public externe sans garantie de disponibilité ; le cache PostgreSQL et les erreurs mises en cache limitent l'impact. Les données sont collaboratives et peuvent être incomplètes ou erronées (complétude et champs manquants affichés).
+- UPCitemdb : service tiers externe d'essai gratuit, limité à 100 requêtes/jour par IP et sans garantie de disponibilité ; une limite ou une panne renvoie 503 avec repli sur la saisie manuelle/photo INCI, jamais un faux « produit introuvable ». Seuls le titre et la marque sont utilisés ; le titre peut être imprécis et la composition n'est jamais déduite de la description.
 - Les photos de la page d'accueil (`public/images/bella-portrait-1.jpg`, `bella-portrait-2.jpg`) sont servies localement, sans dépendance externe ; elles sont purement illustratives (aucun indice calculé dessus).
 - Google OAuth 2.0 : le flux est testé avec un faux fournisseur local ; **un consentement Google réel et un callback sur un domaine Vercel réel n'ont pas encore été joués**. Les vérifications d'échange de code et de JWKS nécessitent un accès sortant HTTPS vers `oauth2.googleapis.com` et `www.googleapis.com` depuis le serveur. La liste blanche CSP n'a pas besoin d'inclure Google (aucun script Google côté client). Le limiteur de débit de `/api/auth/google/start` est en mémoire par instance.
 - Comptes Google : les comptes créés uniquement via Google n'ont pas de mot de passe BELLA (pas encore de « définir un mot de passe ») ; la suppression de compte y utilise la confirmation renforcée `SUPPRIMER` sans mot de passe. Un compte e-mail existant dont l'adresse est vérifiée par Google est relié automatiquement au premier consentement (voir `BELLA_SECURITY.md` §9).

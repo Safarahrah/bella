@@ -56,6 +56,7 @@ afterAll(async () => {
     await dbQuery(`DELETE FROM obf_cache WHERE query LIKE 'ITEST%' OR query = '0000000000000'`);
   }
   await dbQuery(`DELETE FROM obf_sync_runs WHERE query LIKE 'ITEST%' OR query = '0000000000000'`);
+  await dbQuery(`DELETE FROM upcitemdb_cache WHERE query LIKE 'ITEST%' OR query = '0000000000000'`).catch(() => undefined);
 });
 
 describe('catalogue enrichi Open Beauty Facts — lecture, recherche et fiche', () => {
@@ -342,6 +343,13 @@ describe('import Open Beauty Facts contrôlé (cache, doublons, protection manue
     const errCode = 'ITESTERROR429';
     createdCodes.push(errCode);
     await seedObfCache(errCode, { status: 'error', errorKind: 'rate_limited', httpStatus: 429, ttlMs: 600_000 });
+    // Le dernier recours UPCitemdb répond une absence valide pour ce code de test (aucun appel réseau).
+    await dbQuery(
+      `INSERT INTO upcitemdb_cache (cache_key, query, status, http_status, payload, fetched_at, expires_at)
+       VALUES ($1, $2, 'miss', 200, '{"total":0}'::jsonb, now(), now() + interval '1 hour')
+       ON CONFLICT (cache_key) DO UPDATE SET status = 'miss', payload = '{"total":0}'::jsonb, expires_at = now() + interval '1 hour'`,
+      [`upcitemdb:${errCode}`, errCode],
+    );
     const err = await u.client.post('/api/products/lookup', { barcode: errCode });
     // L'erreur en cache est ignorée : l'API réelle est réinterrogée pour ce code inconnu.
     // Résultat attendu : 404 (absent) ou 503 si OBF est réellement indisponible, jamais le message « limite temporairement » du cache.
@@ -356,11 +364,45 @@ describe('import Open Beauty Facts contrôlé (cache, doublons, protection manue
 
     // Absence réelle : 404, aucune fiche créée (réponse 404 / statut 0 mise en cache par le client OBF)
     const absentCode = '0000000000000';
+    await dbQuery(
+      `INSERT INTO upcitemdb_cache (cache_key, query, status, http_status, payload, fetched_at, expires_at)
+       VALUES ($1, $2, 'miss', 200, '{"total":0}'::jsonb, now(), now() + interval '1 hour')
+       ON CONFLICT (cache_key) DO UPDATE SET status = 'miss', payload = '{"total":0}'::jsonb, expires_at = now() + interval '1 hour'`,
+      [`upcitemdb:${absentCode}`, absentCode],
+    );
     const missing = await u.client.post('/api/products/lookup', { barcode: absentCode });
     expect([404, 503]).toContain(missing.status);
     if (missing.status === 404) expect(missing.data.error).toMatch(/introuvable|Open Beauty Facts/i);
     const missingRows = await dbQuery<{ n: number }>('SELECT count(*)::int AS n FROM products WHERE barcode = $1', [absentCode]);
     expect(missingRows[0].n).toBe(0);
+  });
+
+  it('signale un produit identifié par UPCitemdb (nom + marque) sans l’importer avant vérification de l’INCI', async () => {
+    const u = await registerUserWithProfile('upc-lookup');
+    const code = 'ITESTUPCIDENT';
+    createdCodes.push(code);
+    await seedObfCache(code, { status: 'miss' });
+    await dbQuery(
+      `INSERT INTO upcitemdb_cache (cache_key, query, status, http_status, payload, fetched_at, expires_at)
+       VALUES ($1, $2, 'hit', 200, $3::jsonb, now(), now() + interval '1 hour')
+       ON CONFLICT (cache_key) DO UPDATE SET status = 'hit', payload = EXCLUDED.payload, expires_at = now() + interval '1 hour'`,
+      [`upcitemdb:${code}`, code, JSON.stringify({ title: 'ITEST Produit identifié UPC', brand: 'Maison ITEST' })],
+    );
+
+    const res = await u.client.post('/api/products/lookup', { barcode: code });
+    expect(res.status).toBe(200);
+    expect(res.data.product).toBeNull();
+    expect(res.data.imported).toBe(false);
+    expect(res.data.identified).toMatchObject({
+      barcode: code,
+      name: 'ITEST Produit identifié UPC',
+      brand: 'Maison ITEST',
+      source: 'upcitemdb',
+      sourceLabel: 'UPCitemdb',
+    });
+    expect(res.data.notice).toMatch(/INCI/);
+    const rows = await dbQuery<{ n: number }>('SELECT count(*)::int AS n FROM products WHERE barcode = $1', [code]);
+    expect(rows[0].n).toBe(0);
   });
 });
 

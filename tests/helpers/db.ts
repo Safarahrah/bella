@@ -67,6 +67,8 @@ export async function cleanupTestData(): Promise<void> {
   // Cache et journal OBF des codes de test uniquement (les fiches réelles restent en cache).
   await dbQuery(`DELETE FROM obf_cache WHERE query LIKE 'ITEST%' OR query = '0000000000000'`).catch(() => undefined);
   await dbQuery(`DELETE FROM obf_sync_runs WHERE query LIKE 'ITEST%' OR query = '0000000000000'`).catch(() => undefined);
+  // Cache UPCitemdb des codes de test uniquement (les codes réels restent en cache).
+  await dbQuery(`DELETE FROM upcitemdb_cache WHERE query LIKE 'ITEST%'`).catch(() => undefined);
   await dbQuery(`DELETE FROM email_outbox WHERE recipient ILIKE $1`, [`%@${TEST_EMAIL_DOMAIN}`]).catch(() => undefined);
 }
 

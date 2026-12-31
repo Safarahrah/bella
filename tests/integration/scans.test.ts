@@ -21,7 +21,24 @@ const SEED_BHA_BARCODE = '0787734079020';
 afterAll(async () => {
   await dbQuery(`DELETE FROM users WHERE email ILIKE '%integration.bella.test'`);
   await dbQuery(`DELETE FROM products WHERE name LIKE 'ITEST %' OR barcode LIKE 'ITEST%'`);
+  await dbQuery(`DELETE FROM upcitemdb_cache WHERE query LIKE 'ITEST%'`).catch(() => undefined);
+  await dbQuery(`DELETE FROM obf_cache WHERE query LIKE 'ITEST%'`).catch(() => undefined);
+  await dbQuery(`DELETE FROM obf_sync_runs WHERE query LIKE 'ITEST%'`).catch(() => undefined);
 });
+
+/** Insère une réponse UPCitemdb dans le cache PostgreSQL pour rendre les tests déterministes sans réseau. */
+async function seedUpcCache(code: string, entry: { status: 'hit' | 'miss'; name?: string; brand?: string; ttlMs?: number }): Promise<void> {
+  const payload = entry.status === 'hit' ? { title: entry.name || '', brand: entry.brand || '' } : { total: 0 };
+  const httpStatus = entry.status === 'hit' ? 200 : 200;
+  await dbQuery(
+    `INSERT INTO upcitemdb_cache (cache_key, query, status, http_status, payload, fetched_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5::jsonb, now(), now() + ($6::int * interval '1 millisecond'))
+     ON CONFLICT (cache_key) DO UPDATE SET
+       query = EXCLUDED.query, status = EXCLUDED.status, http_status = EXCLUDED.http_status,
+       payload = EXCLUDED.payload, fetched_at = now(), expires_at = EXCLUDED.expires_at`,
+    [`upcitemdb:${code}`, code, entry.status, httpStatus, JSON.stringify(payload), entry.ttlMs ?? 3_600_000],
+  );
+}
 
 describe('scan cosmétique (INCI + code-barres)', () => {
   it('analyse une liste INCI, neutralise une liste non reconnue, gère les codes-barres et le quota', async () => {
@@ -123,9 +140,18 @@ describe('scan cosmétique (INCI + code-barres)', () => {
     expect(empty.status).toBe(400);
     const badBarcode = await other.client.post('/api/scan/cosmetic', { barcode: '!!' });
     expect(badBarcode.status).toBe(400);
+    // Absence valide dans les trois sources (catalogue local, Open Beauty Facts, UPCitemdb) :
+    // les caches sont préparés pour un test déterministe sans appel réseau.
+    await dbQuery(
+      `INSERT INTO obf_cache (cache_key, kind, query, status, http_status, payload, fetched_at, expires_at, last_error)
+       VALUES ('product:0000000000000', 'product', '0000000000000', 'miss', 404, '{"status":0}'::jsonb, now(), now() + interval '1 day', NULL)
+       ON CONFLICT (cache_key) DO UPDATE SET status = 'miss', payload = '{"status":0}'::jsonb, fetched_at = now(), expires_at = now() + interval '1 day'`,
+    );
+    await seedUpcCache('0000000000000', { status: 'miss' });
     const unknownBarcode = await other.client.post('/api/scan/cosmetic', { barcode: '0000000000000' });
     expect(unknownBarcode.status).toBe(404);
-    expect(unknownBarcode.data.error).toMatch(/introuvable|Open Beauty Facts/i);
+    expect(unknownBarcode.data.error).toMatch(/introuvable/i);
+    expect(unknownBarcode.data.error).toMatch(/UPCitemdb/i);
     // Un scan en échec ne consomme pas de quota.
     const otherAfterErrors = await other.client.get('/api/auth/me');
     expect(otherAfterErrors.data.usage.cosmetic_scan.used).toBe(1);
@@ -168,6 +194,108 @@ describe('scan cosmétique (INCI + code-barres)', () => {
     expect(rescan.data.notice).toMatch(/catalogue local/i);
     expect(rescan.data.scan.product_snapshot.name).toBe(nom);
     expect(rescan.data.scan.product_snapshot.inciText).toBe(inci);
+  });
+});
+
+describe('scan cosmétique — UPCitemdb en dernier recours', () => {
+  let createdProductId: string | null = null;
+  afterAll(async () => {
+    if (createdProductId) await dbQuery('DELETE FROM products WHERE id = $1', [createdProductId]);
+  });
+
+  it('identifie 810141910225 via UPCitemdb (nom + marque uniquement), demande la liste INCI puis l’enregistre après confirmation', async () => {
+    const u = await registerUserWithProfile('cosm-upc');
+    const code = '810141910225';
+    // Réponse réelle UPCitemdb vérifiée le 30/12/2026 (titre + marque uniquement), placée en cache
+    // pour un test intégration déterministe sans consommer le quota de l'essai gratuit.
+    await seedUpcCache(code, {
+      status: 'hit',
+      name: 'Advanced Clinicals 10% Glycolic Acid Lactic Acid Exfoliating Body Cream 16 oz (454 g)',
+      brand: 'Advanced Clinicals',
+    });
+    const res = await u.client.post('/api/scan/cosmetic', { barcode: code });
+    expect(res.status).toBe(200);
+    expect(res.data.scan).toBeUndefined();
+    expect(res.data.identified).toMatchObject({ barcode: code, source: 'upcitemdb', sourceLabel: 'UPCitemdb' });
+    expect(res.data.identified.name).toMatch(/Advanced Clinicals/i);
+    expect(res.data.identified.brand).toBe('Advanced Clinicals');
+    expect(res.data.notice).toMatch(/Produit identifié/i);
+    expect(res.data.notice).toMatch(/INCI/);
+    // Aucune description ni composition inventée : seuls nom et marque sont exposés.
+    expect(JSON.stringify(res.data)).not.toMatch(/Glycolic Acid, Lactic Acid|description/i);
+
+    // L'identification ne consomme pas de quota et n'enregistre rien avant confirmation.
+    const me0 = await u.client.get('/api/auth/me');
+    expect(me0.data.usage.cosmetic_scan.used).toBe(0);
+    expect((await dbQuery('SELECT id FROM products WHERE barcode = $1', [code])).length).toBe(0);
+
+    // Après photo/saisie et vérification : nom, marque, code-barres et INCI sont enregistrés (pas de photo).
+    const inci = 'Aqua, Glycolic Acid, Lactic Acid, Glycerin, Cetearyl Alcohol, Panthenol, Phenoxyethanol';
+    const confirm = await u.client.post('/api/scan/cosmetic', {
+      barcode: code,
+      inciText: inci,
+      productName: res.data.identified.name,
+      brand: res.data.identified.brand,
+      category: 'moisturizer',
+      identitySource: 'upcitemdb',
+    });
+    expect(confirm.status).toBe(201);
+    expect(confirm.data.scan.input_type).toBe('inci');
+    expect(confirm.data.scan.product_snapshot.source).toBe('upcitemdb');
+    expect(confirm.data.notice).toMatch(/UPCitemdb/i);
+    createdProductId = confirm.data.scan.product_id;
+    expect(createdProductId).toBeTruthy();
+
+    const [prod] = await dbQuery<{
+      barcode: string | null; name: string; brand: string; inci_text: string; source: string; image_url: string | null; manual_fields: string[];
+    }>(
+      'SELECT barcode, name, brand, inci_text, source, image_url, manual_fields FROM products WHERE id = $1',
+      [createdProductId],
+    );
+    expect(prod.barcode).toBe(code);
+    expect(prod.name).toBe(res.data.identified.name);
+    expect(prod.brand).toBe('Advanced Clinicals');
+    expect(prod.inci_text).toBe(inci);
+    expect(prod.source).toBe('upcitemdb');
+    expect(prod.image_url).toBeNull();
+    expect(prod.manual_fields).toEqual(expect.arrayContaining(['name', 'brand', 'inci_text']));
+
+    // Scan suivant du même code-barres : fiche locale trouvée, aucun nouvel appel réseau.
+    const rescan = await u.client.post('/api/scan/cosmetic', { barcode: code });
+    expect(rescan.status).toBe(201);
+    expect(rescan.data.notice).toMatch(/catalogue local/i);
+    expect(rescan.data.scan.product_snapshot.brand).toBe('Advanced Clinicals');
+    expect(rescan.data.scan.product_snapshot.inciText).toBe(inci);
+  });
+
+  it('identifie aussi un produit Open Beauty Facts sans INCI (200 « Produit identifié »), sans scan ni quota', async () => {
+    const u = await registerUserWithProfile('cosm-obf-sans-inci');
+    const code = 'ITESTINCOMPLETSCAN';
+    await dbQuery(
+      `INSERT INTO obf_cache (cache_key, kind, query, status, http_status, payload, fetched_at, expires_at, last_error)
+       VALUES ($1, 'product', $2, 'hit', 200, $3::jsonb, now(), now() + interval '1 hour', NULL)
+       ON CONFLICT (cache_key) DO UPDATE SET status = 'hit', http_status = 200, payload = EXCLUDED.payload,
+         fetched_at = now(), expires_at = now() + interval '1 hour', last_error = NULL`,
+      [`product:${code}`, code, JSON.stringify({ product: { code, product_name_fr: 'ITEST Fiche OBF sans composition', brands: 'Maison ITEST' } })],
+    );
+    // Une fiche UPCitemdb différente existe pour ce code : elle ne doit pas être utilisée puisque OBF a répondu.
+    await seedUpcCache(code, { status: 'hit', name: 'ITEST Produit UPC à ne pas utiliser', brand: 'UPC ITEST' });
+
+    const res = await u.client.post('/api/scan/cosmetic', { barcode: code });
+    expect(res.status).toBe(200);
+    expect(res.data.scan).toBeUndefined();
+    expect(res.data.identified).toMatchObject({
+      barcode: code,
+      name: 'ITEST Fiche OBF sans composition',
+      brand: 'Maison ITEST',
+      source: 'open_beauty_facts',
+      sourceLabel: 'Open Beauty Facts',
+    });
+    expect(res.data.notice).toMatch(/Produit identifié/i);
+    expect(res.data.notice).toMatch(/INCI/);
+    const me = await u.client.get('/api/auth/me');
+    expect(me.data.usage.cosmetic_scan.used).toBe(0);
+    expect((await dbQuery('SELECT id FROM products WHERE barcode = $1', [code])).length).toBe(0);
   });
 });
 

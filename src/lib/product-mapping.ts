@@ -75,6 +75,7 @@ export function isPriorityObfCategory(text: string): boolean {
 export function sourceLabel(source: string | null | undefined): string {
   const s = (source || '').toLowerCase().replace(/[\s-]+/g, '_');
   if (s === 'open_beauty_facts' || s === 'openbeautyfacts' || s === 'obf') return 'Open Beauty Facts';
+  if (s === 'upcitemdb' || s === 'upc_item_db' || s === 'upcitemdb_trial') return 'UPCitemdb';
   if (s === 'manual') return 'Saisie locale';
   return source || 'Source inconnue';
 }

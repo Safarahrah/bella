@@ -10,6 +10,7 @@ import { Alert, Disclaimer, EmptyState, LoadingBlock, PageHeader, ScoreBar, Scor
 import { CameraBarcodeScanner } from '@/components/CameraScanner';
 import { SkinQuiz } from '@/components/SkinQuiz';
 import { profileSummaryShort, type SkinProfileLike } from '@/lib/skin-quiz';
+import { sourceLabel } from '@/lib/product-mapping';
 import { DISCLAIMER_INGREDIENTS } from '@/lib/constants';
 
 interface MatchedIngredient {
@@ -48,6 +49,15 @@ interface ScanRow {
   created_at: string;
 }
 
+interface IdentifiedProduct {
+  barcode: string;
+  name: string;
+  brand: string;
+  source: string;
+  sourceLabel: string;
+  notice?: string;
+}
+
 const CATEGORIES = [
   { id: 'cleanser', label: 'Nettoyant' },
   { id: 'moisturizer', label: 'Hydratant / crème' },
@@ -82,8 +92,12 @@ export default function CosmeticScanPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [missingProduct, setMissingProduct] = useState(false);
-  // Code-barres scanné absent d'Open Beauty Facts : la liste INCI vérifiée sera enregistrée sous ce code.
+  // Code-barres scanné absent ou identifié sans INCI : la liste INCI vérifiée sera enregistrée sous ce code.
   const [pendingBarcode, setPendingBarcode] = useState('');
+  // Produit identifié (Open Beauty Facts incomplet ou UPCitemdb) : nom + marque connus, liste INCI demandée.
+  const [identified, setIdentified] = useState<IdentifiedProduct | null>(null);
+  // Erreur technique / limite atteinte : la saisie manuelle reste proposée en secours.
+  const [fallbackOpen, setFallbackOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [result, setResult] = useState<ScanRow | null>(null);
   const [history, setHistory] = useState<ScanRow[]>([]);
@@ -127,10 +141,28 @@ export default function CosmeticScanPage() {
       return;
     }
     // Un code-barres précédemment introuvable ne doit pas être rattaché à tort à un autre code.
-    setPendingBarcode('');
+    setPendingBarcode(''); setIdentified(null); setFallbackOpen(false);
     setError(''); setMissingProduct(false); setNotice(''); setBusy(true); setTabAxis('all');
+    const normalizedCode = code.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
     try {
-      const d = await api<{ scan: ScanRow; notice?: string }>('/api/scan/cosmetic', { method: 'POST', body: JSON.stringify({ barcode: code }) });
+      const d = await api<{ scan?: ScanRow; identified?: IdentifiedProduct; notice?: string }>('/api/scan/cosmetic', { method: 'POST', body: JSON.stringify({ barcode: code }) });
+      if (d.identified) {
+        // Produit identifié sans liste INCI (Open Beauty Facts incomplet ou UPCitemdb) : on demande la photo INCI.
+        setResult(null); setResultProfileShort('');
+        setIdentified(d.identified);
+        setPendingBarcode(d.identified.barcode || normalizedCode);
+        setProductName(d.identified.name);
+        setBrand(d.identified.brand);
+        setBarcode(d.identified.barcode || code);
+        setNotice('');
+        return;
+      }
+      if (!d.scan) {
+        setError('Réponse inattendue du serveur. Réessayez ou saisissez la liste INCI manuellement.');
+        setFallbackOpen(true);
+        setPendingBarcode(normalizedCode);
+        return;
+      }
       setResult(d.scan);
       setResultProfileShort(profileSummaryShort(profile));
       setNotice(d.notice || '');
@@ -139,9 +171,14 @@ export default function CosmeticScanPage() {
       await loadHistory();
     } catch (e) {
       setError(errMsg(e));
+      setPendingBarcode(normalizedCode);
       if (e instanceof ApiError && e.status === 404) {
         setMissingProduct(true);
-        setPendingBarcode(code.replace(/[^0-9A-Za-z]/g, '').toUpperCase());
+        setFallbackOpen(false);
+      } else {
+        // Erreur technique ou limite atteinte : jamais « produit introuvable », la saisie manuelle reste en secours.
+        setMissingProduct(false);
+        setFallbackOpen(true);
       }
     } finally {
       setBusy(false);
@@ -164,7 +201,7 @@ export default function CosmeticScanPage() {
       setError('Saisissez la liste INCI complète (au moins quelques ingrédients), ou photographiez l’étiquette.');
       return;
     }
-    setError(''); setMissingProduct(false); setNotice(''); setBusy(true); setTabAxis('all');
+    setError(''); setMissingProduct(false); setFallbackOpen(false); setNotice(''); setBusy(true); setTabAxis('all');
     try {
       const d = await api<{ scan: ScanRow; notice?: string }>('/api/scan/cosmetic', {
         method: 'POST',
@@ -174,6 +211,7 @@ export default function CosmeticScanPage() {
           brand: brand.trim() || undefined,
           category,
           barcode: pendingBarcode || undefined,
+          identitySource: pendingBarcode && identified ? identified.source : undefined,
         }),
       });
       setResult(d.scan);
@@ -181,6 +219,7 @@ export default function CosmeticScanPage() {
       setNotice(d.notice || '');
       if (pendingBarcode) setBarcode(pendingBarcode);
       setPendingBarcode('');
+      setIdentified(null);
       await loadHistory();
     } catch (e) {
       setError(errMsg(e));
@@ -239,16 +278,18 @@ export default function CosmeticScanPage() {
         eyebrow="Analyses"
         title="Scanner cosmétique"
         subtitle="Code-barres Open Beauty Facts ou liste INCI : sécurité, efficacité et adéquation à votre profil, avec le détail de chaque point de score."
-        actions={result && <button className="btn btn-secondary" onClick={() => { setResult(null); setResultProfileShort(''); setNotice(''); setError(''); setMissingProduct(false); setPendingBarcode(''); }}><RefreshCw size={15} /> Nouvelle analyse</button>}
+        actions={(result || identified) && <button className="btn btn-secondary" onClick={() => { setResult(null); setResultProfileShort(''); setNotice(''); setError(''); setMissingProduct(false); setFallbackOpen(false); setPendingBarcode(''); setIdentified(null); setProductName(''); setBrand(''); setInci(''); }}><RefreshCw size={15} /> Nouvelle analyse</button>}
       />
       {error && (
         <div style={{ marginBottom: 16 }}>
-          <Alert kind={missingProduct ? 'warning' : 'danger'} title={missingProduct ? 'Produit introuvable dans Open Beauty Facts' : undefined}>
+          <Alert kind={missingProduct ? 'warning' : 'danger'} title={missingProduct ? 'Produit introuvable' : 'Recherche indisponible'}>
             {error}
-            {missingProduct && (
+            {(missingProduct || fallbackOpen) && (
               <div style={{ marginTop: 10 }}>
                 <div style={{ fontSize: 13, marginBottom: 8, color: 'var(--muted)' }}>
-                  Ce n’est pas une erreur technique : ce code-barres n’est pas référencé (ou sa fiche n’a pas de liste INCI). Aucun produit n’est inventé. Vous pouvez analyser le produit avec sa vraie liste d’ingrédients :
+                  {missingProduct
+                    ? 'Ce n’est pas une erreur technique : ce code-barres n’est référencé ni dans notre catalogue, ni dans Open Beauty Facts, ni dans UPCitemdb. Aucun produit n’est inventé. Vous pouvez analyser le produit avec sa vraie liste d’ingrédients :'
+                    : 'La recherche automatique n’a pas abouti (erreur technique ou limite de requêtes atteinte — il ne s’agit pas d’un produit introuvable). Vous pouvez tout de même analyser le produit avec sa vraie liste d’ingrédients :'}
                 </div>
                 <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => openInciTab(false)}><Type size={14} /> Saisir la liste INCI à la main</button>
@@ -256,6 +297,29 @@ export default function CosmeticScanPage() {
                 </div>
               </div>
             )}
+          </Alert>
+        </div>
+      )}
+      {identified && (
+        <div style={{ marginBottom: 16 }}>
+          <Alert kind="success" title="Produit identifié">
+            <div className="stack" style={{ gap: 4 }}>
+              <div>
+                Source : <strong>{identified.sourceLabel}</strong>
+                {identified.brand ? <> · Marque : <strong>{identified.brand}</strong></> : null}
+                {identified.barcode ? <> · Code-barres : <strong>{identified.barcode}</strong></> : null}
+              </div>
+              <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--ink)' }}>{identified.name}</div>
+              <div style={{ fontSize: 13, color: 'var(--muted)' }}>
+                {identified.source === 'upcitemdb'
+                  ? 'UPCitemdb ne fournit que le nom et la marque, sans composition : BELLA n’analyse donc pas à partir d’une description. Pour analyser ce produit, photographiez la liste INCI au dos de l’emballage (ou saisissez-la), relisez-la et corrigez-la, puis validez : elle sera enregistrée dans votre catalogue sous ce code-barres.'
+                  : 'La fiche Open Beauty Facts trouvée ne contient pas de liste INCI exploitable. Pour analyser ce produit, photographiez la liste INCI au dos de l’emballage (ou saisissez-la), relisez-la et corrigez-la, puis validez : elle sera enregistrée dans votre catalogue sous ce code-barres.'}
+              </div>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => openInciTab(true)}><Camera size={14} /> Photographier la liste INCI</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => openInciTab(false)}><Type size={14} /> Saisir la liste INCI à la main</button>
+              </div>
+            </div>
           </Alert>
         </div>
       )}
@@ -322,7 +386,7 @@ export default function CosmeticScanPage() {
                     <input id="cosmetic-barcode" className="input" inputMode="numeric" autoComplete="off" placeholder="Ex. 3600542451625" value={barcode} onChange={(e) => setBarcode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') analyzeBarcode(); }} />
                     <button type="button" className="btn btn-secondary btn-icon" onClick={() => setCameraOpen((v) => !v)} aria-label="Scanner avec la caméra" title="Scanner avec la caméra (code-barres ou QR code)"><Camera size={18} /></button>
                   </div>
-                  <div className="hint">La fiche est recherchée dans Open Beauty Facts (base ouverte collaborative). Aucune donnée de votre profil ne lui est transmise.</div>
+                  <div className="hint">La fiche est recherchée dans notre catalogue local, puis Open Beauty Facts (base ouverte collaborative), puis UPCitemdb en dernier recours (nom et marque uniquement). Aucune donnée de votre profil ne leur est transmise.</div>
                 </div>
                 {cameraOpen && (
                   <CameraBarcodeScanner
@@ -347,7 +411,15 @@ export default function CosmeticScanPage() {
               <div className="stack" style={{ gap: 12 }}>
                 {pendingBarcode && (
                   <Alert kind="info">
-                    Code-barres <strong>{pendingBarcode}</strong> : aucun produit avec liste INCI n’a été trouvé dans Open Beauty Facts. Photographiez l’étiquette ou saisissez la liste INCI, <strong>relisez-la et corrigez-la</strong>, puis validez : elle sera analysée et enregistrée dans votre catalogue sous ce code-barres.
+                    {identified ? (
+                      <>
+                        Code-barres <strong>{pendingBarcode}</strong> : produit identifié via <strong>{identified.sourceLabel}</strong> ({identified.name}{identified.brand ? ` — ${identified.brand}` : ''}). Photographiez l’étiquette ou saisissez la liste INCI, <strong>relisez-la et corrigez-la</strong>, puis validez : elle sera analysée et enregistrée dans votre catalogue sous ce code-barres (sans photo).
+                      </>
+                    ) : (
+                      <>
+                        Code-barres <strong>{pendingBarcode}</strong> : produit non référencé dans le catalogue local, Open Beauty Facts et UPCitemdb. Photographiez l’étiquette ou saisissez la liste INCI, <strong>relisez-la et corrigez-la</strong>, puis validez : elle sera analysée et enregistrée dans votre catalogue sous ce code-barres.
+                      </>
+                    )}
                   </Alert>
                 )}
                 <div className="grid sm:grid-cols-2 gap-3">
@@ -407,7 +479,7 @@ export default function CosmeticScanPage() {
             ) : (
               <div className="stack" style={{ gap: 8 }}>
                 {history.slice(0, 8).map((h) => (
-                  <button key={h.id} type="button" onClick={() => { setResult(h); setResultProfileShort(''); setTabAxis('all'); setNotice(''); setError(''); setMissingProduct(false); setPendingBarcode(''); }}
+                  <button key={h.id} type="button" onClick={() => { setResult(h); setResultProfileShort(''); setTabAxis('all'); setNotice(''); setError(''); setMissingProduct(false); setFallbackOpen(false); setPendingBarcode(''); setIdentified(null); }}
                     className="row-between" style={{ width: '100%', textAlign: 'left', background: result?.id === h.id ? '#eef6f1' : '#fff', border: '1px solid var(--line)', borderRadius: 14, padding: '10px 12px', cursor: 'pointer', fontFamily: 'inherit' }}>
                     <span style={{ minWidth: 0 }}>
                       <span style={{ display: 'block', fontSize: 13.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{h.product_snapshot?.brand ? `${h.product_snapshot.brand} · ` : ''}{h.product_snapshot?.name || 'Produit'}</span>
@@ -436,7 +508,7 @@ export default function CosmeticScanPage() {
                 <div className="row" style={{ gap: 18, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
                   <ScoreRing value={result.score} size={118} label="Score global" />
                   <div style={{ flex: 1, minWidth: 220 }}>
-                    <div className="eyebrow" style={{ marginBottom: 4 }}>{categoryLabel(snapshot.category)} · {result.input_type === 'barcode' ? 'Open Beauty Facts' : 'Saisie manuelle'}</div>
+                    <div className="eyebrow" style={{ marginBottom: 4 }}>{categoryLabel(snapshot.category)} · {sourceLabel(snapshot.source || result.source)}</div>
                     <h2 style={{ fontSize: 26, margin: '0 0 4px' }}>{snapshot.brand ? `${snapshot.brand} — ` : ''}{snapshot.name || 'Produit analysé'}</h2>
                     <div className="row" style={{ gap: 8, marginBottom: 8 }}>
                       <span className={result.score >= 75 ? 'badge' : result.score >= 50 ? 'badge badge-gold' : 'badge badge-clay'}>{a.grade}</span>
@@ -541,7 +613,7 @@ export default function CosmeticScanPage() {
                 )}
                 {snapshot.sourceUrl && (
                   <p style={{ fontSize: 12, color: 'var(--muted)', margin: '12px 0 0' }}>
-                    Source des données produit : <a href={snapshot.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--forest)', textDecoration: 'underline' }}>fiche Open Beauty Facts</a> (licence ODbL).
+                    Source des données produit : <a href={snapshot.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--forest)', textDecoration: 'underline' }}>fiche {sourceLabel(snapshot.source)}</a>{snapshot.source === 'open_beauty_facts' ? ' (licence ODbL)' : ''}.
                   </p>
                 )}
                 <Disclaimer>{DISCLAIMER_INGREDIENTS}</Disclaimer>

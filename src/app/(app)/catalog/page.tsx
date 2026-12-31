@@ -176,11 +176,15 @@ export default function CatalogPage() {
     if (importing) return;
     setImporting(code); setImportError('');
     try {
-      const d = await api<{ product: { id: string }; notice?: string }>('/api/products/lookup', {
+      const d = await api<{ product: { id: string } | null; notice?: string }>('/api/products/lookup', {
         method: 'POST',
         body: JSON.stringify({ barcode: code }),
       });
-      router.push(`/catalog/${d.product.id}`);
+      if (d.product?.id) {
+        router.push(`/catalog/${d.product.id}`);
+      } else {
+        setImportError(d.notice || 'Produit identifié sans liste INCI : ajoutez la liste INCI depuis le scanner cosmétique pour l’enregistrer.');
+      }
     } catch (e) {
       setImportError(errMsg(e));
     } finally {

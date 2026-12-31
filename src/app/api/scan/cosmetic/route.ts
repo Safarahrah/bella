@@ -7,6 +7,7 @@ import { checkQuota, recordUsage } from '@/lib/usage';
 import { getProfileOrDefault, toCosmeticProfile } from '@/lib/profile';
 import { analyzeCosmetic, type CosmeticAnalysis } from '@/lib/engine/cosmetic';
 import { analyzeProduct, lookupCosmeticBarcodeOutcome, saveProduct, type ProductCategory } from '@/lib/products';
+import { sourceLabel } from '@/lib/product-mapping';
 import { normalizeBarcode } from '@/lib/obf';
 import { classifyDatabaseTarget } from '@/lib/db-target';
 import { audit } from '@/lib/audit';
@@ -53,20 +54,44 @@ export async function POST(req: NextRequest) {
       const scannedCode = normalizeBarcode(body.barcode);
       const dbTarget = classifyDatabaseTarget(process.env.DATABASE_URL);
       const dbLabel = dbTarget ? (dbTarget.local ? 'locale' : 'distante') : 'inconnue';
-      console.info(`[scan/cosmetic] code-barres="${scannedCode}" recherche: base PostgreSQL ${dbLabel} (produits locaux + cache OBF) puis API Open Beauty Facts`);
+      console.info(`[scan/cosmetic] code-barres="${scannedCode}" recherche: base PostgreSQL ${dbLabel} (produits locaux + cache OBF) → API Open Beauty Facts → UPCitemdb (dernier recours)`);
       const found = await lookupCosmeticBarcodeOutcome(body.barcode);
       if (found.status === 'not_found') {
-        console.warn(`[scan/cosmetic] code-barres="${scannedCode}" réponse=404 type=produit_introuvable source=${found.obfSource || 'open_beauty_facts'} cache=${found.fromCache ? 'oui' : 'non'} message="${found.message}"`);
+        console.warn(`[scan/cosmetic] code-barres="${scannedCode}" réponse=404 type=produit_introuvable sourceOBF=${found.obfSource || 'open_beauty_facts'} sourceUPC=${found.upcSource || 'upcitemdb'} cache=${found.fromCache ? 'oui' : 'non'} message="${found.message}"`);
         throw new HttpError(404, found.message);
       }
       if (found.status === 'error') {
-        // Panne ou limite de débit d'Open Beauty Facts sans fiche locale de repli : erreur explicite, quota non consommé.
-        console.error(`[scan/cosmetic] code-barres="${scannedCode}" réponse=503 type=erreur_source kind=${found.kind} httpStatus=${found.httpStatus ?? 'aucun'} source=${found.obfSource || 'inconnue'} message="${found.message}"`);
+        // Panne ou limite de débit (Open Beauty Facts et/ou UPCitemdb) sans fiche locale de repli :
+        // erreur explicite, jamais « produit introuvable » ; quota non consommé.
+        console.error(`[scan/cosmetic] code-barres="${scannedCode}" réponse=503 type=erreur_source kind=${found.kind} httpStatus=${found.httpStatus ?? 'aucun'} sourceOBF=${found.obfSource || 'inconnue'} sourceUPC=${found.upcSource || 'inconnue'} message="${found.message}"`);
         throw new HttpError(503, found.message);
       }
       if (found.status === 'incomplete') {
-        console.warn(`[scan/cosmetic] code-barres="${scannedCode}" réponse=404 type=fiche_obf_sans_inci source=${found.obfSource} cache=${found.fromCache ? 'oui' : 'non'} produit="${found.obf.name}" message="${found.notice}"`);
-        throw new HttpError(404, found.notice);
+        // Produit identifié via Open Beauty Facts mais sans liste INCI : on demande la photo de la liste INCI.
+        const p = found.pending;
+        const identified = {
+          barcode: p.barcode || scannedCode,
+          name: p.name,
+          brand: p.brand,
+          source: 'open_beauty_facts',
+          sourceLabel: sourceLabel('open_beauty_facts'),
+          notice: found.notice,
+        };
+        console.info(`[scan/cosmetic] code-barres="${scannedCode}" réponse=200 type=produit_identifie source=open_beauty_facts sans_inci=oui cacheOBF=${found.fromCache ? 'oui' : 'non'} produit="${p.name}"`);
+        return json({ identified, notice: found.notice });
+      }
+      if (found.status === 'identified') {
+        // Dernier recours UPCitemdb : nom et marque uniquement, aucune analyse sans liste INCI vérifiée.
+        const identified = {
+          barcode: found.barcode,
+          name: found.name,
+          brand: found.brand,
+          source: found.source,
+          sourceLabel: found.sourceLabel,
+          notice: found.notice,
+        };
+        console.info(`[scan/cosmetic] code-barres="${scannedCode}" réponse=200 type=produit_identifie source=upcitemdb cacheUPC=${found.fromCache ? 'oui' : 'non'} marque="${found.brand}"`);
+        return json({ identified, notice: found.notice });
       }
       if (!found.product.inci_text) {
         console.warn(`[scan/cosmetic] code-barres="${scannedCode}" réponse=404 type=produit_sans_inci produit="${found.product.name}" message="${found.notice || 'absent'}"`);
@@ -85,19 +110,23 @@ export async function POST(req: NextRequest) {
       const category = (body.category || 'other') as ProductCategory;
       const name = body.productName || 'Produit saisi manuellement';
       const brand = body.brand || '';
-      // Produit absent d'Open Beauty Facts : après photo/OCR et vérification par l'utilisateur,
-      // la liste INCI est enregistrée dans le catalogue local sous le code-barres scanné.
+      // Produit absent des bases ou identifié sans INCI (Open Beauty Facts / UPCitemdb) : après photo/OCR
+      // et vérification par l'utilisateur, nom, marque, code-barres et INCI sont enregistrés dans products
+      // (pas la photo). La provenance UPCitemdb est conservée quand le produit a été identifié par ce service.
       const verifiedBarcode = body.barcode ? normalizeBarcode(body.barcode) : null;
+      const productSource = verifiedBarcode && body.identitySource === 'upcitemdb' ? 'upcitemdb' : 'manual';
       analysis = analyzeCosmetic(inciText, cp, { category, productName: name, brand });
-      snapshot = { barcode: verifiedBarcode, name, brand, category, inciText, source: 'manual' };
-      source = 'manual';
+      snapshot = { barcode: verifiedBarcode, name, brand, category, inciText, source: productSource };
+      source = productSource;
       barcode = verifiedBarcode;
-      const saved = await saveProduct({ barcode: verifiedBarcode, name, brand, category, inciText, source: 'manual' });
+      const saved = await saveProduct({ barcode: verifiedBarcode, name, brand, category, inciText, source: productSource });
       productId = saved.id;
       notice = verifiedBarcode
-        ? `Liste INCI vérifiée et enregistrée dans votre catalogue sous le code-barres ${verifiedBarcode} (fiche manuelle prioritaire sur Open Beauty Facts).`
+        ? productSource === 'upcitemdb'
+          ? `Liste INCI vérifiée et enregistrée dans votre catalogue sous le code-barres ${verifiedBarcode} (produit identifié via UPCitemdb ; INCI vérifiée manuellement).`
+          : `Liste INCI vérifiée et enregistrée dans votre catalogue sous le code-barres ${verifiedBarcode} (fiche manuelle prioritaire sur Open Beauty Facts).`
         : 'Analyse réalisée à partir de la liste INCI que vous avez fournie.';
-      console.info(`[scan/cosmetic] saisie manuelle INCI réponse=201 produit="${name}" codeBarres="${verifiedBarcode ?? ''}" longueurINCI=${inciText.length}`);
+      console.info(`[scan/cosmetic] saisie manuelle INCI réponse=201 produit="${name}" codeBarres="${verifiedBarcode ?? ''}" source=${productSource} longueurINCI=${inciText.length}`);
     }
 
     const row = await queryOne(

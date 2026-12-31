@@ -871,7 +871,7 @@ export function mergeObfIntoExisting(existing: ProductMergeTarget | null, obf: O
 
   let source: string;
   if (!existing) source = 'open_beauty_facts';
-  else if (existing.source === 'manual') source = 'manual';
+  else if (existing.source === 'manual' || existing.source === 'upcitemdb') source = existing.source;
   else source = 'open_beauty_facts';
   const sourceUrl = obf.sourceUrl;
   if (existing && existing.source_url !== sourceUrl) changedFields.push('source_url');
@@ -1001,6 +1001,7 @@ export function missingProductFields(p: {
   if (!p.inci_text || p.inci_text.trim().length < 10) missing.push({ field: 'inci_text', label: 'Liste INCI complète' });
   if (!p.image_url) missing.push({ field: 'image_url', label: 'Photo du produit' });
   if (!p.category || p.category === 'other') missing.push({ field: 'category', label: 'Catégorie précise' });
-  if (!p.source_url && sourceLabel(p.source) !== 'Saisie locale') missing.push({ field: 'source_url', label: 'Lien vers la fiche source' });
+  const label = sourceLabel(p.source);
+  if (!p.source_url && label !== 'Saisie locale' && label !== 'UPCitemdb') missing.push({ field: 'source_url', label: 'Lien vers la fiche source' });
   return missing;
 }

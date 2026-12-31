@@ -58,6 +58,23 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (outcome.status === 'identified') {
+      // Produit identifié par UPCitemdb (nom + marque, sans INCI) : pas d'import automatique dans le
+      // catalogue tant que l'utilisateur n'a pas fourni et vérifié la liste INCI.
+      await audit('product.lookup', {
+        actorId: user.id, entityType: 'product', ip: clientIp(req),
+        metadata: { code, status: 'identified', source: outcome.source },
+      });
+      return json({
+        product: null,
+        identified: { barcode: outcome.barcode, name: outcome.name, brand: outcome.brand, source: outcome.source, sourceLabel: outcome.sourceLabel },
+        source: outcome.source,
+        imported: false,
+        incomplete: true,
+        notice: outcome.notice,
+      });
+    }
+
     if (outcome.status === 'not_found') {
       throw new HttpError(404, outcome.message);
     }
