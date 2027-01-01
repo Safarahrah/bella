@@ -1,0 +1,337 @@
+{
+  "login": {
+    "eyebrow": "Bon retour",
+    "title": "Se connecter",
+    "subtitle": "Retrouvez votre profil, votre routine et votre suivi.",
+    "googleButton": "Continuer avec Google",
+    "googleConsent": "En continuant avec Google, vous acceptez les <terms>conditions d’utilisation</terms> et la <privacy>politique de confidentialité</privacy>.",
+    "orEmail": "ou avec une adresse e-mail",
+    "emailLabel": "Adresse e-mail",
+    "emailPlaceholder": "vous@exemple.fr",
+    "passwordLabel": "Mot de passe",
+    "passwordPlaceholder": "••••••••••",
+    "submit": "Se connecter",
+    "submitting": "Connexion…",
+    "demoButton": "Utiliser le compte de démonstration",
+    "demoHint": "Compte de démo créé par le seed de développement : profil, routine et journal préremplis.",
+    "noAccount": "Pas encore de compte ?",
+    "createAccount": "Créer un compte gratuitement",
+    "language": "Langue",
+    "oauth": {
+      "indisponible": "La connexion Google n’est pas configurée sur cette installation. Utilisez votre e-mail et votre mot de passe.",
+      "refus": "Connexion Google annulée. Vous pouvez réessayer ou utiliser votre e-mail.",
+      "state": "La session de connexion Google a expiré ou n’est pas valide. Réessayez.",
+      "desactive": "Ce compte est désactivé. Contactez le support.",
+      "email_non_verifie": "Votre adresse e-mail Google n’est pas vérifiée. Utilisez une adresse vérifiée ou créez un compte par e-mail.",
+      "erreur": "La connexion avec Google a échoué. Réessayez ou utilisez votre e-mail."
+    },
+    "layout": {
+      "logoAria": "BELLA — accueil",
+      "asideEyebrow": "Votre espace peau",
+      "asideTitle": "Comprendre sa peau, c’est déjà en prendre soin.",
+      "asideText": "Profil, routine, scans explicables, assistant IA et suivi : tout est réuni dans un espace personnel, chiffré et lisible.",
+      "bullet1": "Routine matin et soir adaptée à votre profil",
+      "bullet2": "Suivi de vos habitudes et de vos indicateurs",
+      "bullet3": "Photos chiffrées, export et suppression inclus",
+      "footer": "BELLA — bien-être cutané, sans diagnostic médical.",
+      "backHome": "Retour à l’accueil"
+    }
+  },
+  "home": {
+    "header": {
+      "logoAria": "BELLA — accueil",
+      "navAria": "Navigation principale",
+      "navFeatures": "Fonctionnalités",
+      "navMethod": "Notre méthode",
+      "navPrivacy": "Confidentialité",
+      "navPricing": "Tarifs",
+      "navFaq": "FAQ",
+      "login": "Se connecter",
+      "register": "Commencer gratuitement"
+    },
+    "footer": {
+      "logoAria": "BELLA — accueil",
+      "tagline": "Une plateforme indépendante pour comprendre votre peau, lire les étiquettes et construire une routine réaliste — sans promesses magiques.",
+      "disclaimerMedical": "BELLA fournit des informations de bien-être et de cosmétique à titre informatif. Les indices et scores ne constituent pas un diagnostic médical et ne remplacent pas l’avis d’un médecin ou d’un dermatologue. En cas de lésion qui change, saigne, démange fortement ou persiste, consultez un professionnel de santé.",
+      "explore": "Explorer",
+      "features": "Fonctionnalités",
+      "method": "Notre méthode",
+      "pricing": "Tarifs",
+      "faq": "Questions fréquentes",
+      "login": "Se connecter",
+      "info": "Informations",
+      "terms": "Conditions d’utilisation",
+      "privacy": "Confidentialité & données de santé",
+      "medical": "Limites médicales & IA",
+      "sources": "Sources & licences",
+      "copyright": "© {year} BELLA. Plateforme indépendante de bien-être cutané.",
+      "signature": "Conçue pour être lisible, prudente et explicable."
+    },
+    "hero": {
+      "badge": "Bien-être cutané · plateforme indépendante",
+      "titleLine1": "Votre peau a une histoire.",
+      "titleLine2": "Apprenons à la lire.",
+      "text": "BELLA réunit un profil de peau sérieux, une routine personnalisée, un catalogue Open Beauty Facts enrichi et des recommandations vérifiées — pour arrêter de deviner ce que votre peau attend.",
+      "ctaPrimary": "Créer mon profil gratuit",
+      "ctaSecondary": "Découvrir la méthode",
+      "tick1": "Sans carte bancaire",
+      "tick2": "Photos chiffrées",
+      "tick3": "Aucune promesse de miracle"
+    },
+    "stats": {
+      "items": [
+        {
+          "title": "9 indices expliqués",
+          "text": "Couleur, texture, reflets : chaque chiffre a une méthode."
+        },
+        {
+          "title": "3 scans complémentaires",
+          "text": "Visage, cosmétique et alimentation, reliés à votre profil."
+        },
+        {
+          "title": "Zéro diagnostic médical",
+          "text": "Des repères bien-être, avec orientation vers les soins."
+        },
+        {
+          "title": "Données maîtrisées",
+          "text": "Chiffrement au repos, export et suppression inclus."
+        }
+      ]
+    },
+    "method": {
+      "eyebrow": "Notre méthode",
+      "title": "Quatre temps, pas de raccourci.",
+      "text": "Nous préférons une réponse claire et nuancée à une promesse spectaculaire. Voici comment BELLA vous accompagne.",
+      "steps": [
+        {
+          "title": "Décrivez votre peau",
+          "text": "Un questionnaire clair sur votre quotidien, vos objectifs, vos allergies et vos contraintes (grossesse, ingrédients à éviter). Deux minutes suffisent."
+        },
+        {
+          "title": "Recevez votre routine",
+          "text": "Des étapes matin et soir argumentées, des alertes de compatibilité et des recommandations vérifiées, expliquées et sans doublon."
+        },
+        {
+          "title": "Explorez un catalogue réel",
+          "text": "Open Beauty Facts enrichi progressivement : fiches détaillées, INCI complètes, source et date de synchronisation, signalement des erreurs."
+        },
+        {
+          "title": "Scannez, testez, apprenez",
+          "text": "Visage, cosmétiques, aliments : chaque analyse est accompagnée de sa méthode, de ses limites et de vos données réelles."
+        }
+      ]
+    },
+    "features": {
+      "eyebrow": "Fonctionnalités",
+      "title": "Tout ce qu’il faut pour comprendre, sans surpromettre.",
+      "cta": "Essayer maintenant",
+      "items": [
+        {
+          "title": "Un profil qui vous ressemble",
+          "text": "Type de peau, sensibilité, objectifs, habitudes, allergies déclarées, ingrédients à éviter, grossesse : votre profil sert de boussole à chaque analyse et à chaque recommandation."
+        },
+        {
+          "title": "Des recommandations vérifiées, pas un catalogue",
+          "text": "Notre moteur de règles analyse votre routine, les INCI réelles et votre profil. Un produit contenant un allergène déclaré est toujours écarté ; une étape déjà couverte n’est jamais reproposée."
+        },
+        {
+          "title": "Un scan visage explicable",
+          "text": "Des mesures de couleur et de texture par zone, calculées localement avec des points de repère du visage. Chaque indice est détaillé, avec ses limites."
+        },
+        {
+          "title": "Catalogue Open Beauty Facts enrichi",
+          "text": "Recherchez par nom, marque, code-barres ou catégorie, ouvrez une fiche détaillée (INCI, provenance, date de synchronisation, informations manquantes) et signalez ce qui doit être corrigé."
+        },
+        {
+          "title": "Cosmétiques : lisez avant d’appliquer",
+          "text": "Code-barres ou liste INCI : nous croisons la formule avec votre profil, gérons les fiches incomplètes sans rien inventer, et affichons sécurité, efficacité et adéquation."
+        },
+        {
+          "title": "Aliments : des repères, pas des interdits",
+          "text": "Nutri-Score, NOVA, additifs, sucres et allergènes issus d’Open Food Facts, replacés dans le contexte de votre peau."
+        },
+        {
+          "title": "Un assistant IA qui s’appuie sur vos produits réels",
+          "text": "Il reçoit votre profil, votre routine, vos INCI et les recommandations vérifiées. Il distingue ce qui est vérifié de ses propres suggestions et ne recommande jamais un allergène déclaré."
+        }
+      ]
+    },
+    "catalogue": {
+      "eyebrow": "Catalogue enrichi · Open Beauty Facts",
+      "title": "Une fiche produit doit pouvoir être vérifiée, pas seulement notée.",
+      "text": "BELLA interroge l’API officielle d’Open Beauty Facts avec cache et import contrôlé : recherche par nom, marque, code-barres ou catégorie, puis fiche détaillée avec composition INCI, provenance, date de synchronisation et informations manquantes.",
+      "bullets": [
+        "Import progressif priorisé peau, visage, corps et hygiène — jamais d’import aveugle de tout le catalogue.",
+        "Vos saisies et fiches vérifiées manuellement ne sont jamais écrasées par une synchronisation.",
+        "Chaque recommandation est expliquée : étape couverte ou manquante, actifs utiles, points de vigilance, produits écartés."
+      ],
+      "ctaPrimary": "Explorer le catalogue",
+      "ctaSecondary": "Sources & licence ODbL"
+    },
+    "trust": {
+      "eyebrow": "Transparence & confiance",
+      "title": "Une photo de visage mérite mieux qu’un score mystère.",
+      "text": "Nous détaillons la méthode derrière chaque indice, nous distinguons ce qui est mesuré de ce qui est estimé, et nous n’affichons jamais de résultat aléatoire.",
+      "bullets": [
+        "Mesures réelles en espace colorimétrique Lab, effectuées dans votre navigateur.",
+        "Photos réencodées sans EXIF, chiffrées au repos (AES-256-GCM).",
+        "Assistant IA réel avec consentement explicite et historique que vous pouvez supprimer.",
+        "Analyse de formulations avec taux de reconnaissance et sources affichées."
+      ],
+      "cards": [
+        {
+          "title": "Ce que nous mesurons",
+          "text": "Luminosité, composantes colorimétriques, variation locale de texture, reflets spéculaires, symétrie gauche/droite."
+        },
+        {
+          "title": "Ce que nous estimons",
+          "text": "Le confort hydratant et l’éclat du contour des yeux sont des estimations composites, jamais des mesures cliniques."
+        },
+        {
+          "title": "Ce que la photo influence",
+          "text": "La lumière, l’appareil, le maquillage et l’angle modifient les indices : nous affichons la qualité de la photo."
+        },
+        {
+          "title": "Ce que nous ne faisons pas",
+          "text": "Pas de diagnostic de maladie, pas de détection de mélanome, pas de notation de beauté, pas de résultats inventés."
+        }
+      ]
+    },
+    "privacy": {
+      "eyebrow": "Vos données vous appartiennent",
+      "title": "Conçue pour la confiance, pas pour la collecte.",
+      "text": "BELLA est une application indépendante. Vos photos de visage ne sont jamais envoyées à un tiers pour analyse : le calcul a lieu dans votre navigateur. Seuls les indicateurs et l’image chiffrée sont enregistrés, pour vous.",
+      "bullets": [
+        "Export JSON complet de vos données en un clic",
+        "Suppression définitive du compte et des fichiers chiffrés",
+        "Consentements séparés pour la photo et l’assistant IA",
+        "Journal d’audit administrateur sans donnée sensible"
+      ],
+      "cta": "Lire la politique de confidentialité",
+      "panelTitle": "Centre de contrôle des données",
+      "panelSubtitle": "Paramètres → Confidentialité",
+      "rows": [
+        {
+          "label": "Photos de visage",
+          "value": "Chiffrées AES-256-GCM"
+        },
+        {
+          "label": "Analyse faciale",
+          "value": "100 % locale (navigateur)"
+        },
+        {
+          "label": "Assistant IA",
+          "value": "Consentement explicite requis"
+        },
+        {
+          "label": "Partage avec des tiers",
+          "value": "Aucun par défaut"
+        },
+        {
+          "label": "Suppression du compte",
+          "value": "Immédiate et définitive"
+        }
+      ],
+      "note": "Le fournisseur d’IA reçoit un résumé textuel du profil, jamais vos photos. Vous choisissez quand l’utiliser."
+    },
+    "pricing": {
+      "eyebrow": "Tarifs simples",
+      "title": "Commencez gratuitement. Évoluez si utile.",
+      "text": "Paiements traités par Stripe. Aucun engagement, résiliable à tout moment.",
+      "featuredBadge": "Le plus choisi",
+      "freePrice": "Gratuit",
+      "soonPrice": "Bientôt",
+      "perMonth": "{price} / mois",
+      "ctaFree": "Créer mon compte",
+      "ctaChoose": "Choisir {plan}",
+      "note": "Les plans payants nécessitent la configuration Stripe de l’instance. À défaut, l’application l’indique clairement et aucun paiement n’est simulé.",
+      "plans": {
+        "free": {
+          "name": "Découverte",
+          "tagline": "Pour découvrir votre profil de peau et une routine de base.",
+          "highlights": [
+            "Profil de peau complet",
+            "Routine matin et soir personnalisée",
+            "1 scan visage par mois",
+            "3 scans cosmétiques et 3 scans alimentaires par jour",
+            "5 messages à l’assistant IA par jour",
+            "Export et suppression de vos données"
+          ]
+        },
+        "plus": {
+          "name": "Plus",
+          "tagline": "Pour suivre votre peau dans la durée et ajuster votre routine.",
+          "highlights": [
+            "Tout Découverte",
+            "20 scans visage par mois",
+            "Comparaison avant/après et graphiques",
+            "100 scans cosmétiques et alimentaires par jour",
+            "80 messages à l’assistant IA par jour",
+            "Journal, rappels et résumé hebdomadaire"
+          ]
+        },
+        "pro": {
+          "name": "Pro",
+          "tagline": "Pour une routines très suivie et un usage intensif.",
+          "highlights": [
+            "Tout Plus",
+            "60 scans visage par mois",
+            "500 scans produits par jour",
+            "300 messages IA par jour",
+            "Historique de profil conservé",
+            "Support prioritaire (selon canal configuré)"
+          ]
+        }
+      }
+    },
+    "faq": {
+      "eyebrow": "Questions fréquentes",
+      "title": "Ce que vous voulez savoir avant de commencer.",
+      "items": [
+        {
+          "q": "BELLA est-elle une application médicale ?",
+          "a": "Non. BELLA est un outil de bien-être et de cosmétique. Nos indices et recommandations sont indicatifs : ils ne posent aucun diagnostic, ne garantissent ni l’absence de réaction ni la tolérance individuelle, et aucun produit n’est médicalement nécessaire. En cas de lésion inhabituelle, de douleur ou de doute, consultez un professionnel de santé."
+        },
+        {
+          "q": "Comment le scan visage calcule-t-il ses indices ?",
+          "a": "Le navigateur détecte d’abord 478 points de repère du visage avec MediaPipe Face Landmarker, puis mesure la couleur (espace Lab), la luminosité, la texture et les reflets dans des zones précises (front, joues, nez, contour des yeux). Les indices sont des indicateurs esthétiques subjectifs à la photo, pas des mesures cliniques. Les photos de la page d’accueil sont des illustrations du principe de scan, aucun indice n’est calculé dessus."
+        },
+        {
+          "q": "D’où viennent les données cosmétiques et alimentaires ?",
+          "a": "Les fiches cosmétiques proviennent d’Open Beauty Facts (base collaborative sous licence ODbL 1.0, réutilisée via son API officielle avec mise en cache et import contrôlé) et de vos saisies manuelles. Les fiches alimentaires viennent d’Open Food Facts. Ces bases peuvent être incomplètes ou erronées : chaque fiche affiche sa source, sa date de synchronisation, sa complétude et permet de signaler une erreur."
+        },
+        {
+          "q": "Comment les recommandations sont-elles calculées ?",
+          "a": "Par règles déterministes (moteur reco-rules-v1) : votre profil, votre routine active, les produits que vous avez ajoutés et les listes INCI du catalogue local. Tout produit contenant un allergène déclaré ou un ingrédient à éviter est exclu, de même que les produits déconseillés pendant la grossesse ou l’allaitement. Chaque proposition est expliquée et les suggestions de l’assistant IA sont toujours distinguées des recommandations vérifiées."
+        },
+        {
+          "q": "L’assistant IA invente-t-il des compositions ou des produits ?",
+          "a": "Il reçoit uniquement les données réelles de votre espace BELLA (profil, routine, INCI, recommandations vérifiées, derniers scans) et des consignes strictes : ne rien inventer, signaler les informations manquantes et ne jamais recommander un allergène déclaré. Ses propres pistes sont étiquetées « Suggestion IA — à vérifier »."
+        },
+        {
+          "q": "Mes photos et mes données sont-elles protégées ?",
+          "a": "Les photos sont réencodées pour retirer leurs métadonnées, chiffrées au repos (AES-256-GCM) et accessibles uniquement par vous. Vous pouvez exporter toutes vos données (y compris vos produits ajoutés et signalements) ou supprimer définitivement votre compte à tout moment."
+        },
+        {
+          "q": "Puis-je utiliser BELLA gratuitement ?",
+          "a": "Oui. Le plan Découverte comprend le profil, la routine, les recommandations, un scan visage par mois, des scans produits quotidiens et l’assistant IA avec un quota journalier. Les plans payants augmentent les quotas et débloquent la comparaison et les graphiques avancés."
+        }
+      ]
+    },
+    "cta": {
+      "eyebrow": "Votre peau, sans injonctions",
+      "title": "Prenez deux minutes pour faire connaissance avec votre peau.",
+      "text": "Profil, routine et première analyse sont inclus dans le plan gratuit. Vous gardez le contrôle de vos données à chaque étape.",
+      "primary": "Commencer gratuitement",
+      "secondary": "J’ai déjà un compte"
+    },
+    "scan": {
+      "alt": "Portrait d’une femme à la peau claire et aux taches de rousseur, illustration du scan visage BELLA",
+      "chipTop": "Scan visage 3D · illustratif",
+      "chipZones": "Zones : front · joues · contour des yeux",
+      "chipPreview": "Aperçu du maillage",
+      "floatTitle": "Repères & zones expliqués",
+      "floatText": "Illustration — vos photos restent dans votre navigateur"
+    }
+  }
+}

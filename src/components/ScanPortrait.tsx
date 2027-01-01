@@ -6,6 +6,24 @@ import { ScanFace, Sparkles } from 'lucide-react';
  * Effets en CSS/SVG (aucun JS client), désactivés si l'utilisateur préfère réduire les animations.
  */
 
+export type ScanPortraitLabels = {
+  alt: string;
+  chipTop: string;
+  chipZones: string;
+  chipPreview: string;
+  floatTitle: string;
+  floatText: string;
+};
+
+const DEFAULT_LABELS: ScanPortraitLabels = {
+  alt: 'Portrait d’une femme à la peau claire et aux taches de rousseur, illustration du scan visage BELLA',
+  chipTop: 'Scan visage 3D · illustratif',
+  chipZones: 'Zones : front · joues · contour des yeux',
+  chipPreview: 'Aperçu du maillage',
+  floatTitle: 'Repères & zones expliqués',
+  floatText: 'Illustration — vos photos restent dans votre navigateur',
+};
+
 function ScanOverlay() {
   return (
     <>
@@ -45,36 +63,44 @@ function ScanOverlay() {
   );
 }
 
-export function ScanPortrait({ variant = 'hero', className = '' }: { variant?: 'hero' | 'inline'; className?: string }) {
+export function ScanPortrait({
+  variant = 'hero',
+  className = '',
+  labels = DEFAULT_LABELS,
+}: {
+  variant?: 'hero' | 'inline';
+  className?: string;
+  labels?: ScanPortraitLabels;
+}) {
   return (
     <div className={`scan-hero ${variant === 'inline' ? 'scan-hero-inline' : ''} ${className}`.trim()}>
       <div className="scan-frame scan-frame-main">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src="/images/bella-portrait-1.jpg"
-          alt="Portrait d’une femme à la peau claire et aux taches de rousseur, illustration du scan visage BELLA"
+          alt={labels.alt}
           width={720}
           height={1280}
           decoding="async"
           fetchPriority="high"
         />
         <ScanOverlay />
-        <div className="scan-chip scan-chip-tl"><ScanFace size={13} aria-hidden="true" /> Scan visage 3D · illustratif</div>
-        <div className="scan-chip scan-chip-br scan-chip-soft">Zones : front · joues · contour des yeux</div>
+        <div className="scan-chip scan-chip-tl"><ScanFace size={13} aria-hidden="true" /> {labels.chipTop}</div>
+        <div className="scan-chip scan-chip-br scan-chip-soft">{labels.chipZones}</div>
       </div>
 
       <div className="scan-frame scan-frame-side" aria-hidden="true">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/images/bella-portrait-2.jpg" alt="" width={720} height={1280} decoding="async" />
         <ScanOverlay />
-        <div className="scan-chip scan-chip-tl scan-chip-mini">Aperçu du maillage</div>
+        <div className="scan-chip scan-chip-tl scan-chip-mini">{labels.chipPreview}</div>
       </div>
 
       <div className="scan-float">
         <span className="scan-float-icon"><Sparkles size={15} aria-hidden="true" /></span>
         <div>
-          <div style={{ fontWeight: 800, fontSize: 13 }}>Repères & zones expliqués</div>
-          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>Illustration — vos photos restent dans votre navigateur</div>
+          <div style={{ fontWeight: 800, fontSize: 13 }}>{labels.floatTitle}</div>
+          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{labels.floatText}</div>
         </div>
       </div>
     </div>

@@ -1,0 +1,337 @@
+{
+  "login": {
+    "eyebrow": "Welcome back",
+    "title": "Sign in",
+    "subtitle": "Find your profile, routine and tracking again.",
+    "googleButton": "Continue with Google",
+    "googleConsent": "By continuing with Google, you agree to the <terms>terms of use</terms> and the <privacy>privacy policy</privacy>.",
+    "orEmail": "or with an email address",
+    "emailLabel": "Email address",
+    "emailPlaceholder": "you@example.com",
+    "passwordLabel": "Password",
+    "passwordPlaceholder": "••••••••••",
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "demoButton": "Use the demo account",
+    "demoHint": "Demo account created by the development seed: profile, routine and journal pre-filled.",
+    "noAccount": "Don’t have an account yet?",
+    "createAccount": "Create a free account",
+    "language": "Language",
+    "oauth": {
+      "indisponible": "Google sign-in is not configured on this installation. Use your email address and password.",
+      "refus": "Google sign-in was cancelled. You can try again or use your email address.",
+      "state": "Your Google sign-in session has expired or is invalid. Please try again.",
+      "desactive": "This account is disabled. Contact support.",
+      "email_non_verifie": "Your Google email address is not verified. Use a verified address or create an account with email.",
+      "erreur": "Sign-in with Google failed. Please try again or use your email address."
+    },
+    "layout": {
+      "logoAria": "BELLA — home",
+      "asideEyebrow": "Your skin space",
+      "asideTitle": "Understanding your skin is already caring for it.",
+      "asideText": "Profile, routine, explainable scans, AI assistant and tracking: everything in one personal, encrypted and readable space.",
+      "bullet1": "Morning and evening routine tailored to your profile",
+      "bullet2": "Tracking of your habits and indicators",
+      "bullet3": "Encrypted photos, export and deletion included",
+      "footer": "BELLA — skin wellness, not a medical diagnosis.",
+      "backHome": "Back to home"
+    }
+  },
+  "home": {
+    "header": {
+      "logoAria": "BELLA — home",
+      "navAria": "Main navigation",
+      "navFeatures": "Features",
+      "navMethod": "Our method",
+      "navPrivacy": "Privacy",
+      "navPricing": "Pricing",
+      "navFaq": "FAQ",
+      "login": "Sign in",
+      "register": "Get started free"
+    },
+    "footer": {
+      "logoAria": "BELLA — home",
+      "tagline": "An independent platform to understand your skin, read labels and build a realistic routine — with no magic promises.",
+      "disclaimerMedical": "BELLA provides wellness and cosmetic information for general guidance only. Indices and scores are not a medical diagnosis and do not replace the advice of a doctor or dermatologist. If a lesion changes, bleeds, itches severely or persists, consult a healthcare professional.",
+      "explore": "Explore",
+      "features": "Features",
+      "method": "Our method",
+      "pricing": "Pricing",
+      "faq": "Frequently asked questions",
+      "login": "Sign in",
+      "info": "Information",
+      "terms": "Terms of use",
+      "privacy": "Privacy & health data",
+      "medical": "Medical & AI limits",
+      "sources": "Sources & licences",
+      "copyright": "© {year} BELLA. Independent skin wellness platform.",
+      "signature": "Designed to be readable, careful and explainable."
+    },
+    "hero": {
+      "badge": "Skin wellness · independent platform",
+      "titleLine1": "Your skin has a story.",
+      "titleLine2": "Let’s learn to read it.",
+      "text": "BELLA brings together a thorough skin profile, a personalised routine, an enriched Open Beauty Facts catalogue and verified recommendations — so you can stop guessing what your skin needs.",
+      "ctaPrimary": "Create my free profile",
+      "ctaSecondary": "Discover the method",
+      "tick1": "No credit card required",
+      "tick2": "Encrypted photos",
+      "tick3": "No miracle promises"
+    },
+    "stats": {
+      "items": [
+        {
+          "title": "9 explained indices",
+          "text": "Colour, texture, shine: every number comes with a method."
+        },
+        {
+          "title": "3 complementary scans",
+          "text": "Face, cosmetics and food, all linked to your profile."
+        },
+        {
+          "title": "Zero medical diagnosis",
+          "text": "Wellness guidance, with signposting to care when needed."
+        },
+        {
+          "title": "Your data under control",
+          "text": "Encryption at rest, export and deletion included."
+        }
+      ]
+    },
+    "method": {
+      "eyebrow": "Our method",
+      "title": "Four steps, no shortcuts.",
+      "text": "We prefer a clear, nuanced answer to a spectacular promise. Here is how BELLA supports you.",
+      "steps": [
+        {
+          "title": "Describe your skin",
+          "text": "A clear questionnaire about your daily habits, goals, allergies and constraints (pregnancy, ingredients to avoid). Two minutes is enough."
+        },
+        {
+          "title": "Get your routine",
+          "text": "Reasoned morning and evening steps, compatibility alerts and verified recommendations — explained and without duplicates."
+        },
+        {
+          "title": "Explore a real catalogue",
+          "text": "Open Beauty Facts progressively enriched: detailed product pages, full INCI lists, source and sync date, error reporting."
+        },
+        {
+          "title": "Scan, test, learn",
+          "text": "Face, cosmetics, food: every analysis comes with its method, its limits and your real data."
+        }
+      ]
+    },
+    "features": {
+      "eyebrow": "Features",
+      "title": "Everything you need to understand, without overpromising.",
+      "cta": "Try it now",
+      "items": [
+        {
+          "title": "A profile that reflects you",
+          "text": "Skin type, sensitivity, goals, habits, declared allergies, ingredients to avoid, pregnancy: your profile guides every analysis and every recommendation."
+        },
+        {
+          "title": "Verified recommendations, not a catalogue",
+          "text": "Our rules engine analyses your routine, the actual INCI lists and your profile. A product containing a declared allergen is always excluded; a step already covered is never suggested again."
+        },
+        {
+          "title": "An explainable face scan",
+          "text": "Colour and texture measurements by zone, computed locally using facial landmarks. Every index is detailed, along with its limits."
+        },
+        {
+          "title": "Enriched Open Beauty Facts catalogue",
+          "text": "Search by name, brand, barcode or category, open a detailed product page (INCI, origin, sync date, missing information) and report anything that needs correcting."
+        },
+        {
+          "title": "Cosmetics: read before you apply",
+          "text": "Barcode or INCI list: we cross-check the formula against your profile, handle incomplete records without making anything up, and show safety, efficacy and suitability."
+        },
+        {
+          "title": "Food: guidance, not bans",
+          "text": "Nutri-Score, NOVA, additives, sugars and allergens from Open Food Facts, put into the context of your skin."
+        },
+        {
+          "title": "An AI assistant grounded in your real products",
+          "text": "It receives your profile, routine, INCI lists and verified recommendations. It distinguishes verified facts from its own suggestions and never recommends a declared allergen."
+        }
+      ]
+    },
+    "catalogue": {
+      "eyebrow": "Enriched catalogue · Open Beauty Facts",
+      "title": "A product page should be verifiable, not just rated.",
+      "text": "BELLA queries the official Open Beauty Facts API with caching and controlled imports: search by name, brand, barcode or category, then a detailed page with INCI composition, origin, sync date and missing information.",
+      "bullets": [
+        "Progressive import prioritising skin, face, body and hygiene — never a blind import of the entire catalogue.",
+        "Your entries and manually verified records are never overwritten by a sync.",
+        "Every recommendation is explained: step covered or missing, useful actives, points to watch, products excluded."
+      ],
+      "ctaPrimary": "Explore the catalogue",
+      "ctaSecondary": "Sources & ODbL licence"
+    },
+    "trust": {
+      "eyebrow": "Transparency & trust",
+      "title": "A face photo deserves better than a mystery score.",
+      "text": "We detail the method behind each index, distinguish what is measured from what is estimated, and never display random results.",
+      "bullets": [
+        "Real measurements in Lab colour space, performed in your browser.",
+        "Photos re-encoded without EXIF, encrypted at rest (AES-256-GCM).",
+        "A real AI assistant with explicit consent and a history you can delete.",
+        "Formula analysis with recognition rates and sources displayed."
+      ],
+      "cards": [
+        {
+          "title": "What we measure",
+          "text": "Brightness, colour components, local texture variation, specular highlights, left/right symmetry."
+        },
+        {
+          "title": "What we estimate",
+          "text": "Hydration comfort and the radiance of the eye contour are composite estimates, never clinical measurements."
+        },
+        {
+          "title": "What the photo affects",
+          "text": "Lighting, camera, makeup and angle change the indices: we display the photo quality."
+        },
+        {
+          "title": "What we do not do",
+          "text": "No disease diagnosis, no melanoma detection, no beauty rating, no invented results."
+        }
+      ]
+    },
+    "privacy": {
+      "eyebrow": "Your data belongs to you",
+      "title": "Designed for trust, not for collection.",
+      "text": "BELLA is an independent app. Your face photos are never sent to a third party for analysis: computation happens in your browser. Only the indicators and the encrypted image are stored, for you.",
+      "bullets": [
+        "Full JSON export of your data in one click",
+        "Permanent deletion of your account and encrypted files",
+        "Separate consent for photos and the AI assistant",
+        "Administrator audit log with no sensitive data"
+      ],
+      "cta": "Read the privacy policy",
+      "panelTitle": "Data control centre",
+      "panelSubtitle": "Settings → Privacy",
+      "rows": [
+        {
+          "label": "Face photos",
+          "value": "AES-256-GCM encrypted"
+        },
+        {
+          "label": "Facial analysis",
+          "value": "100% local (browser)"
+        },
+        {
+          "label": "AI assistant",
+          "value": "Explicit consent required"
+        },
+        {
+          "label": "Third-party sharing",
+          "value": "None by default"
+        },
+        {
+          "label": "Account deletion",
+          "value": "Immediate and permanent"
+        }
+      ],
+      "note": "The AI provider receives a text summary of your profile, never your photos. You choose when to use it."
+    },
+    "pricing": {
+      "eyebrow": "Simple pricing",
+      "title": "Start for free. Upgrade if it helps.",
+      "text": "Payments processed by Stripe. No commitment, cancel at any time.",
+      "featuredBadge": "Most popular",
+      "freePrice": "Free",
+      "soonPrice": "Coming soon",
+      "perMonth": "{price} / month",
+      "ctaFree": "Create my account",
+      "ctaChoose": "Choose {plan}",
+      "note": "Paid plans require Stripe to be configured on the instance. Otherwise, the app says so clearly and no payment is simulated.",
+      "plans": {
+        "free": {
+          "name": "Discovery",
+          "tagline": "To discover your skin profile and a basic routine.",
+          "highlights": [
+            "Full skin profile",
+            "Personalised morning and evening routine",
+            "1 face scan per month",
+            "3 cosmetic and 3 food scans per day",
+            "5 AI assistant messages per day",
+            "Export and deletion of your data"
+          ]
+        },
+        "plus": {
+          "name": "Plus",
+          "tagline": "To track your skin over time and adjust your routine.",
+          "highlights": [
+            "Everything in Discovery",
+            "20 face scans per month",
+            "Before/after comparison and charts",
+            "100 cosmetic and food scans per day",
+            "80 AI assistant messages per day",
+            "Journal, reminders and weekly summary"
+          ]
+        },
+        "pro": {
+          "name": "Pro",
+          "tagline": "For a closely tracked routine and intensive use.",
+          "highlights": [
+            "Everything in Plus",
+            "60 face scans per month",
+            "500 product scans per day",
+            "300 AI messages per day",
+            "Profile history retained",
+            "Priority support (depending on the configured channel)"
+          ]
+        }
+      }
+    },
+    "faq": {
+      "eyebrow": "Frequently asked questions",
+      "title": "What you want to know before getting started.",
+      "items": [
+        {
+          "q": "Is BELLA a medical app?",
+          "a": "No. BELLA is a wellness and cosmetics tool. Our indices and recommendations are indicative: they do not make any diagnosis, do not guarantee the absence of a reaction or individual tolerance, and no product is medically necessary. If you notice an unusual lesion, pain or doubt, consult a healthcare professional."
+        },
+        {
+          "q": "How does the face scan calculate its indices?",
+          "a": "The browser first detects 478 facial landmarks with MediaPipe Face Landmarker, then measures colour (Lab space), brightness, texture and shine in specific zones (forehead, cheeks, nose, eye contour). The indices are subjective aesthetic indicators tied to the photo, not clinical measurements. The photos on the home page illustrate how the scan works; no index is calculated on them."
+        },
+        {
+          "q": "Where do the cosmetic and food data come from?",
+          "a": "Cosmetic records come from Open Beauty Facts (a collaborative database under the ODbL 1.0 licence, reused through its official API with caching and controlled import) and from your manual entries. Food records come from Open Food Facts. These databases may be incomplete or inaccurate: each record shows its source, sync date and completeness, and lets you report an error."
+        },
+        {
+          "q": "How are recommendations calculated?",
+          "a": "Using deterministic rules (reco-rules-v1 engine): your profile, your active routine, the products you have added and the INCI lists from the local catalogue. Any product containing a declared allergen or an ingredient to avoid is excluded, as are products not recommended during pregnancy or breastfeeding. Every suggestion is explained, and AI assistant suggestions are always kept separate from verified recommendations."
+        },
+        {
+          "q": "Does the AI assistant invent compositions or products?",
+          "a": "It only receives the real data from your BELLA space (profile, routine, INCI, verified recommendations, latest scans) and strict instructions: do not invent anything, flag missing information and never recommend a declared allergen. Its own leads are labelled “AI suggestion — to verify”."
+        },
+        {
+          "q": "Are my photos and data protected?",
+          "a": "Photos are re-encoded to strip their metadata, encrypted at rest (AES-256-GCM) and accessible only to you. You can export all your data (including your added products and reports) or permanently delete your account at any time."
+        },
+        {
+          "q": "Can I use BELLA for free?",
+          "a": "Yes. The Discovery plan includes the profile, routine, recommendations, one face scan per month, daily product scans and the AI assistant with a daily quota. Paid plans increase quotas and unlock comparison and advanced charts."
+        }
+      ]
+    },
+    "cta": {
+      "eyebrow": "Your skin, without pressure",
+      "title": "Take two minutes to get to know your skin.",
+      "text": "Profile, routine and first analysis are included in the free plan. You stay in control of your data at every step.",
+      "primary": "Get started for free",
+      "secondary": "I already have an account"
+    },
+    "scan": {
+      "alt": "Portrait of a fair-skinned woman with freckles, illustration of the BELLA face scan",
+      "chipTop": "3D face scan · illustrative",
+      "chipZones": "Zones: forehead · cheeks · eye contour",
+      "chipPreview": "Mesh preview",
+      "floatTitle": "Landmarks & zones explained",
+      "floatText": "Illustration — your photos stay in your browser"
+    }
+  }
+}

@@ -15,9 +15,9 @@ export function LogoMark({ size = 34, light = false }: { size?: number; light?: 
   );
 }
 
-export function Logo({ light = false, href = '/' }: { light?: boolean; href?: string }) {
+export function Logo({ light = false, href = '/', homeLabel = 'BELLA — accueil' }: { light?: boolean; href?: string; homeLabel?: string }) {
   return (
-    <Link href={href} className="inline-flex items-center gap-2.5 no-underline" style={{ color: light ? '#fff' : 'var(--ink)' }} aria-label="BELLA — accueil">
+    <Link href={href} dir="ltr" className="inline-flex items-center gap-2.5 no-underline" style={{ color: light ? '#fff' : 'var(--ink)' }} aria-label={homeLabel}>
       <LogoMark light={light} />
       <span className="font-display" style={{ fontSize: 26, fontWeight: 600, letterSpacing: '-0.03em' }}>
         BELLA<span style={{ color: light ? '#e8c37b' : 'var(--clay)' }}>.</span>
