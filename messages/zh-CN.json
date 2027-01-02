@@ -422,5 +422,108 @@
       "disabled": "已禁用"
     },
     "unexpected": "付款服务器返回了意外响应。"
+  },
+  "suggestions": {
+    "eyebrow": "产品推荐",
+    "title": "分步骤精选你的产品",
+    "subtitle": "来自产品目录的真实产品，已根据你的肤质档案、关注点和面部分析进行核验。每款产品都按规则清晰、可解释的匹配度评分排序。",
+    "loading": "正在加载推荐…",
+    "noProfile": "请先完善你的肤质档案，以获取每个步骤的产品推荐。",
+    "noProfileCta": "完善我的档案",
+    "photoAlt": "{name} 的产品图片",
+    "brandUnknown": "未提供品牌",
+    "compatibility": "匹配度 {percent}%",
+    "compatLabel": {
+      "high": "极佳",
+      "good": "良好",
+      "medium": "一般",
+      "low": "较低"
+    },
+    "compatAria": "{name} 的匹配度：{percent}%",
+    "subscoresLine": "安全性 {safety} · 有效性 {effectiveness} · 适用性 {suitability}",
+    "inRoutine": "已在护理流程中",
+    "actives": "关键活性成分",
+    "whyTitle": "为什么推荐这款产品",
+    "whyActive": "含 {name}，针对你的关注点和目标的活性成分。",
+    "whyScore": "匹配度 {compatibility}%：安全性 {safety}，有效性 {effectiveness}，适用性 {suitability}。",
+    "whyDataComplete": "产品信息完整（名称、品牌、INCI、图片和类别均已填写）。",
+    "whyFormula": "配方适合该步骤（{functions}）。",
+    "cautions": "注意事项",
+    "addAria": "将 {name} 加入我的护理流程",
+    "adding": "正在添加…",
+    "addToRoutine": "加入我的护理流程",
+    "viewSheet": "查看详情",
+    "added": "产品已加入你的护理流程。",
+    "addedWarning": "产品已加入你的护理流程。请注意：{warnings}",
+    "summary": "目录共 {total} 款产品，{usable} 款适合使用",
+    "faceUsed": "已参考 {date} 的面部分析",
+    "faceNone": "暂无近期面部分析",
+    "periodLabel": "时段",
+    "period": {
+      "am": "早间",
+      "pm": "晚间"
+    },
+    "stepTitle": {
+      "cleanser-am": "洁面",
+      "toner-am": "爽肤水",
+      "serum-am": "精华",
+      "moisturizer-am": "保湿",
+      "sunscreen-am": "防晒（SPF）",
+      "cleanser-pm": "洁面",
+      "toner-pm": "爽肤水",
+      "serum-pm": "精华",
+      "moisturizer-pm": "保湿"
+    },
+    "priority": {
+      "essential": "必需",
+      "optional": "可选"
+    },
+    "eligibleCount": "{count} 款可选",
+    "whyStep": {
+      "cleanser-am": "早间必需步骤：清除夜间分泌的皮脂，不损伤皮肤屏障。",
+      "cleanser-pm": "晚间必需步骤：清除污染、皮脂和彩妆残留。",
+      "toner-am": "早间可选爽肤水：清爽肌肤，提供第一层保湿或舒缓。",
+      "toner-pm": "晚间可选爽肤水：清爽肌肤，为后续护理做好准备。",
+      "serum-am": "早间可选精华：针对你的关注点，不含强光敏性活性成分。",
+      "serum-pm": "晚间可选精华：针对性活性成分（维A类、温和去角质或保湿），建议逐步引入。",
+      "moisturizer-am": "早间必需步骤：在白天保持肌肤水分和屏障。",
+      "moisturizer-pm": "晚间必需步骤：支持夜间修护，提升对活性成分的耐受性。",
+      "sunscreen-am": "早间必需步骤：帮助抵御紫外线和光老化。"
+    },
+    "emptyStep": "目前目录中没有适合你该步骤的产品。",
+    "excludedToggle": "已针对你的档案排除 {count} 款产品",
+    "excludedKind": {
+      "allergen": "已申报过敏原",
+      "avoid": "需避开的成分",
+      "pregnancy": "孕期 / 哺乳期",
+      "sensitivity": "敏感性",
+      "budget": "预算",
+      "other": "无法评估"
+    },
+    "excludedNote": "以下产品不作推荐：已申报的过敏原、需避开的成分、孕期/哺乳期注意事项、禁用配方、无法评估的 INCI 或高敏感肌肤。",
+    "offersNote": "价格以加元（CAD）计，购买链接仅来自官方 API 或官方联盟计划，并标注更新日期。不估算、不虚构任何价格或链接。",
+    "affiliateNote": "部分购买链接为联盟链接：每项优惠均明确标注。它们不影响排名或匹配度。",
+    "disclaimer": "科普信息，不能替代医疗或皮肤科建议。任何新产品请先在小面积试用，如有刺激请停止使用。",
+    "budget": {
+      "label": "每件产品预算（CAD）",
+      "any": "不限",
+      "option": "{max} 加元或以下",
+      "applied": "已按 ≤ {max} 加元预算筛选官方优惠",
+      "unavailable": "预算已保存但未生效：目前没有可用的官方加元优惠。不显示任何价格。"
+    },
+    "offer": {
+      "at": "商家：{retailer}",
+      "updated": "更新于 {date}",
+      "affiliate": "联盟链接",
+      "merchant": "官方商家链接",
+      "buy": "购买",
+      "reason": {
+        "not_configured": "价格和链接不可用：尚未接入官方价格来源。",
+        "unavailable": "价格和链接暂时不可用：官方价格来源无响应。",
+        "no_offer": "该产品暂无官方加元优惠。"
+      }
+    },
+    "source": "产品数据：{source}",
+    "sourceLink": "查看来源"
   }
 }

@@ -8,6 +8,7 @@ import {
 import { api, errMsg, todayISO, cx } from '@/lib/client';
 import { Alert, EmptyState, LoadingBlock, PageHeader, Spinner } from '@/components/ui';
 import { RecommendationsPanel } from '@/components/RecommendationsPanel';
+import { ProductSuggestions } from '@/components/ProductSuggestions';
 import { DISCLAIMER_ROUTINE } from '@/lib/constants';
 
 interface RoutineProduct {
@@ -152,6 +153,9 @@ export default function RoutinePage() {
           </section>
         )}
         <div style={{ marginTop: 18 }}>
+          <ProductSuggestions refreshKey={recoVersion} onAdded={onRoutineAdded} />
+        </div>
+        <div style={{ marginTop: 18 }}>
           <RecommendationsPanel key={recoVersion} onAdded={onRoutineAdded} />
         </div>
       </div>
@@ -282,6 +286,8 @@ export default function RoutinePage() {
               </div>
             )}
           </section>
+
+          <ProductSuggestions refreshKey={recoVersion} onAdded={onRoutineAdded} />
 
           <RecommendationsPanel key={recoVersion} onAdded={onRoutineAdded} />
 

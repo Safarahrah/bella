@@ -73,6 +73,7 @@ describe('contrôle d’accès non authentifié', () => {
     '/api/profile',
     '/api/profile/history',
     '/api/routine',
+    '/api/routine/suggestions',
     '/api/dashboard',
     '/api/products',
     '/api/scan/cosmetic',
@@ -426,7 +427,7 @@ describe('offre unique BELLA Pro : contrôle d’accès serveur', () => {
     // Fonctions payantes : 402 avec message clair.
     for (const path of [
       '/api/dashboard', '/api/routine', '/api/journal', '/api/reminders', '/api/products',
-      '/api/recommendations', '/api/scan/face', '/api/scan/cosmetic', '/api/scan/food',
+      '/api/recommendations', '/api/routine/suggestions', '/api/scan/face', '/api/scan/cosmetic', '/api/scan/food',
       '/api/assistant/conversations', '/api/profile/history',
     ]) {
       const res = await free.client.get(path);
@@ -458,5 +459,56 @@ describe('offre unique BELLA Pro : contrôle d’accès serveur', () => {
     expect(hist.data.locked).toBe(false);
     const dashPage = await free.client.get('/dashboard');
     expect(dashPage.status).toBe(200);
+  });
+});
+
+describe('suggestions de produits par étape (API)', () => {
+  it('sans profil : 400 ; avec profil : étapes matin/soir, compatibilité %, exclusions et aucune offre inventée', async () => {
+    const u = await registerProUser('suggest');
+    const noProfile = await u.client.get('/api/routine/suggestions');
+    expect(noProfile.status).toBe(400);
+
+    const put = await u.client.put('/api/profile', profilePayload());
+    expect(put.status).toBe(200);
+
+    const res = await u.client.get('/api/routine/suggestions?budgetMax=50&maxPerStep=2');
+    expect(res.status).toBe(200);
+    expect(res.data.hasProfile).toBe(true);
+    expect(res.data.engineVersion).toBe('suggestions-rules-v1');
+    expect(res.data.steps.map((s: any) => s.key)).toEqual([
+      'cleanser-am', 'toner-am', 'serum-am', 'moisturizer-am', 'sunscreen-am',
+      'cleanser-pm', 'toner-pm', 'serum-pm', 'moisturizer-pm',
+    ]);
+    expect(res.data.offers.currency).toBe('CAD');
+    expect(res.data.summary.catalogCount).toBeGreaterThanOrEqual(0);
+    expect(res.data.summary.usableCount).toBeLessThanOrEqual(res.data.summary.catalogCount);
+    for (const s of res.data.steps) {
+      expect(s.products.length).toBeLessThanOrEqual(2);
+      for (const c of s.products) {
+        expect(c.compatibility).toBeGreaterThanOrEqual(0);
+        expect(c.compatibility).toBeLessThanOrEqual(100);
+        expect(c.reasons.length).toBeGreaterThan(0);
+        expect(Array.isArray(c.reasonCodes)).toBe(true);
+        expect(c).toHaveProperty('inRoutine');
+        if (c.offer.available) {
+          expect(c.offer.currency).toBe('CAD');
+          expect(c.offer.url).toMatch(/^https:\/\//);
+          expect(c.offer.updatedAt).toBeTruthy();
+          expect(typeof c.offer.affiliate).toBe('boolean');
+        } else {
+          expect(c.offer).not.toHaveProperty('priceCad');
+          expect(c.offer).not.toHaveProperty('url');
+        }
+      }
+    }
+    for (const e of res.data.excluded) {
+      expect(['allergen', 'avoid', 'pregnancy', 'sensitivity', 'budget', 'other']).toContain(e.kind);
+      expect(e.reasons.length).toBeGreaterThan(0);
+    }
+    // Sans flux officiel configuré : aucun prix, aucun lien, budget non appliqué et expliqué.
+    if (res.data.offers.status !== 'ok') {
+      expect(res.data.offers.anyAvailable).toBe(false);
+      expect(res.data.budget).toEqual({ requestedMaxCad: 50, applied: false, reason: 'offers_unavailable' });
+    }
   });
 });

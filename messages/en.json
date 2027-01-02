@@ -422,5 +422,108 @@
       "disabled": "disabled"
     },
     "unexpected": "Unexpected response from the payment server."
+  },
+  "suggestions": {
+    "eyebrow": "Product suggestions",
+    "title": "Your products, step by step",
+    "subtitle": "Real products from the catalogue, checked against your profile, concerns and face analysis. Every product is ranked by a compatibility score explained by clear rules.",
+    "loading": "Loading suggestions…",
+    "noProfile": "Complete your skin profile to receive product suggestions for each step.",
+    "noProfileCta": "Complete my profile",
+    "photoAlt": "Photo of {name}",
+    "brandUnknown": "Brand not provided",
+    "compatibility": "Compatibility {percent}%",
+    "compatLabel": {
+      "high": "Excellent",
+      "good": "Good",
+      "medium": "Fair",
+      "low": "Low"
+    },
+    "compatAria": "Compatibility of {name}: {percent}%",
+    "subscoresLine": "Safety {safety} · Effectiveness {effectiveness} · Suitability {suitability}",
+    "inRoutine": "In my routine",
+    "actives": "Key actives",
+    "whyTitle": "Why this product",
+    "whyActive": "Contains {name}, a targeted active for your concerns and goals.",
+    "whyScore": "Compatibility {compatibility}%: safety {safety}, effectiveness {effectiveness}, suitability {suitability}.",
+    "whyDataComplete": "Complete product sheet (name, brand, INCI, photo and category provided).",
+    "whyFormula": "Formula compatible with this step ({functions}).",
+    "cautions": "Points of caution",
+    "addAria": "Add {name} to my routine",
+    "adding": "Adding…",
+    "addToRoutine": "Add to my routine",
+    "viewSheet": "View details",
+    "added": "Product added to your routine.",
+    "addedWarning": "Product added to your routine. Note: {warnings}",
+    "summary": "{usable} products usable out of {total} in the catalogue",
+    "faceUsed": "Face analysis of {date} taken into account",
+    "faceNone": "No recent face analysis",
+    "periodLabel": "Period",
+    "period": {
+      "am": "Morning",
+      "pm": "Evening"
+    },
+    "stepTitle": {
+      "cleanser-am": "Cleanser",
+      "toner-am": "Toner",
+      "serum-am": "Serum",
+      "moisturizer-am": "Moisturizer",
+      "sunscreen-am": "Sunscreen (SPF)",
+      "cleanser-pm": "Cleanser",
+      "toner-pm": "Toner",
+      "serum-pm": "Serum",
+      "moisturizer-pm": "Moisturizer"
+    },
+    "priority": {
+      "essential": "Essential",
+      "optional": "Optional"
+    },
+    "eligibleCount": "{count} eligible",
+    "whyStep": {
+      "cleanser-am": "Essential morning step: removes overnight sebum without stripping the skin barrier.",
+      "cleanser-pm": "Essential evening step: removes pollution, sebum and makeup residue.",
+      "toner-am": "Optional morning toner: refreshes the skin and provides a first layer of hydration or soothing.",
+      "toner-pm": "Optional evening toner: refreshes and prepares the skin for the next steps.",
+      "serum-am": "Optional morning serum: targeted active matched to your concerns, without strong photosensitizing actives.",
+      "serum-pm": "Optional evening serum: targeted active (retinoid, gentle exfoliant or hydrating) to introduce gradually.",
+      "moisturizer-am": "Essential morning step: preserves hydration and the skin barrier for the day ahead.",
+      "moisturizer-pm": "Essential evening step: supports overnight repair and tolerance to actives.",
+      "sunscreen-am": "Essential morning step: helps protect against UV and photoaging."
+    },
+    "emptyStep": "No catalogue product matches this step for your profile yet.",
+    "excludedToggle": "{count} product(s) excluded for your profile",
+    "excludedKind": {
+      "allergen": "Declared allergen",
+      "avoid": "Ingredient to avoid",
+      "pregnancy": "Pregnancy / breastfeeding",
+      "sensitivity": "Sensitivity",
+      "budget": "Budget",
+      "other": "Not assessable"
+    },
+    "excludedNote": "These products are not suggested: declared allergens, ingredients to avoid, pregnancy/breastfeeding precautions, prohibited formulas, non-assessable INCI or high sensitivity.",
+    "offersNote": "Prices in Canadian dollars (CAD) and purchase links come only from an official API or affiliate programme, with an update date. No price or link is estimated or invented.",
+    "affiliateNote": "Some purchase links are affiliate links: each offer states it. They do not influence ranking or compatibility.",
+    "disclaimer": "Educational information, not a substitute for medical or dermatological advice. Test any new product on a small area and stop if irritation occurs.",
+    "budget": {
+      "label": "Budget per product (CAD)",
+      "any": "No limit",
+      "option": "{max} CAD or less",
+      "applied": "Budget ≤ {max} CAD applied to official offers",
+      "unavailable": "Budget saved but not applied: no official CAD offer is available right now. No price is displayed."
+    },
+    "offer": {
+      "at": "at {retailer}",
+      "updated": "Updated on {date}",
+      "affiliate": "Affiliate link",
+      "merchant": "Official merchant link",
+      "buy": "Buy",
+      "reason": {
+        "not_configured": "Price and link unavailable: no official pricing source is connected.",
+        "unavailable": "Price and link temporarily unavailable: the official pricing source is not responding.",
+        "no_offer": "No official CAD offer available for this product."
+      }
+    },
+    "source": "Product data: {source}",
+    "sourceLink": "View source"
   }
 }

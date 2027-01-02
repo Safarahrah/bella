@@ -28,7 +28,7 @@ export interface DeclaredConflict {
 }
 
 const FRAGRANCE_TOKENS = new Set(['parfum', 'parfums', 'fragrance', 'fragrances', 'aroma', 'arome', 'parfumant', 'parfumante']);
-const SUN_FILTER_RE = /avobenzone|zinc oxide|titanium dioxide|tinosorb|uvinul|ethylhexyl triazone|homosalate|octocrylene|octisalate|benzophenone|bemotrizinol|bis-ethylhexyloxyphenol methoxyphenyl triazine|drometrizole trisiloxane|methylene bis-benzotriazolyl tetramethylbutylphenol/i;
+export const SUN_FILTER_RE = /avobenzone|zinc oxide|titanium dioxide|tinosorb|uvinul|ethylhexyl triazone|homosalate|octocrylene|octisalate|benzophenone|bemotrizinol|bis-ethylhexyloxyphenol methoxyphenyl triazine|drometrizole trisiloxane|methylene bis-benzotriazolyl tetramethylbutylphenol/i;
 
 function declaredTokens(raw?: string): string[] {
   return (raw || '')
@@ -161,7 +161,7 @@ export interface ExcludedProduct {
   name: string;
   brand: string;
   category: string;
-  kind: 'allergen' | 'avoid' | 'pregnancy' | 'sensitivity' | 'other';
+  kind: 'allergen' | 'avoid' | 'pregnancy' | 'sensitivity' | 'budget' | 'other';
   reasons: string[];
 }
 
@@ -224,118 +224,34 @@ function hasAny(list: string[] | undefined, values: string[]): boolean {
   return !!list?.some((v) => values.includes(v));
 }
 
-function rankScore(a: CosmeticAnalysis): number {
+export function rankScore(a: CosmeticAnalysis): number {
   return a.score * 0.5 + a.subscores.suitability * 0.3 + a.subscores.effectiveness * 0.2;
 }
 
-function frequencyFor(step: CoreStep, a: CosmeticAnalysis): string {
-  const names = a.matched.map((m) => m.canonical.toLowerCase()).join(' ');
-  if (step.category === 'sunscreen') return 'Chaque matin, à renouveler toutes les 2 heures en extérieur';
-  if (step.category === 'cleanser') return step.period === 'am' ? 'Chaque matin' : 'Chaque soir';
-  if (step.category === 'moisturizer') return step.period === 'am' ? 'Chaque matin' : 'Chaque soir';
-  if (step.category === 'eye') return 'Chaque soir (facultatif)';
-  if (/retinol|retinal|retinyl|retinoate/.test(names)) return '2 soirs par semaine pendant 2 semaines, puis 3 à 4 soirs par semaine selon la tolérance';
-  if (/salicylic acid|glycolic acid|lactic acid|mandelic acid/.test(names)) return '2 à 3 soirs par semaine, jamais le même soir qu’un rétinoïde';
-  return 'Chaque soir';
+export interface EvaluatedCandidate {
+  product: Product;
+  analysis: CosmeticAnalysis;
+  rank: number;
 }
 
-function buildReasons(step: CoreStep, product: Product, analysis: CosmeticAnalysis, profile: AnalysisProfile): string[] {
-  const reasons: string[] = [];
-  const concernSet = new Set(profile.concerns || []);
-  const goalSet = new Set(profile.goals || []);
-  const base = STEP_RATIONALE[step.stepKey];
-  if (base) reasons.push(base);
-
-  // Actifs reconnus en lien direct avec les préoccupations / objectifs du profil.
-  let linked = 0;
-  for (const m of analysis.matched) {
-    if (m.role !== 'benefit') continue;
-    const info = findIngredient(m.canonical);
-    if (!info) continue;
-    const byConcern = (info.concerns || []).filter((c) => concernSet.has(c)).length;
-    const byGoal = (info.goals || []).filter((g) => goalSet.has(g)).length;
-    if (byConcern + byGoal === 0) continue;
-    const benefit = info.benefits?.[0] || firstSentence(info.description);
-    const fn = (info.functions || []).slice(0, 2).join(', ');
-    reasons.push(`Contient ${info.displayName || info.inci}${fn ? ` (${fn})` : ''} : ${benefit}`);
-    linked += 1;
-    if (linked >= 3) break;
-  }
-  if (linked === 0) {
-    const fn = analysis.matched.find((m) => m.functions.length)?.functions.slice(0, 2).join(', ');
-    if (fn) reasons.push(`Formule compatible avec cette étape (${fn.toLowerCase()}).`);
-  }
-  reasons.push(
-    `Score d’adéquation ${analysis.score}/100 (${analysis.grade}) : sécurité ${analysis.subscores.safety}, efficacité ${analysis.subscores.effectiveness}, adéquation ${analysis.subscores.suitability}.`,
-  );
-  if (product.data_status === 'complete') reasons.push('Fiche produit jugée complète (nom, marque, INCI, photo et catégorie renseignés).');
-  return reasons;
-}
-
-function buildCautions(product: Product, analysis: CosmeticAnalysis): string[] {
-  const out: string[] = [];
-  for (const f of analysis.flags) out.push(f);
-  const negatives = analysis.breakdown
-    .filter((b) => (b.axis === 'suitability' || b.axis === 'safety') && b.delta <= -5)
-    .sort((a, b) => a.delta - b.delta)
-    .slice(0, 2)
-    .map((b) => b.reason);
-  for (const n of negatives) if (!out.includes(n)) out.push(n);
-  if (analysis.coverage < 0.6) {
-    out.push(`Liste INCI partiellement reconnue (${Math.round(analysis.coverage * 100)} %) : l’évaluation peut être incomplète.`);
-  }
-  const missing = missingProductFields(product).map((m) => m.label);
-  if (missing.length) out.push(`Informations manquantes sur la fiche : ${missing.join(', ')}.`);
-  return out;
+export interface ProductEvaluation {
+  candidates: EvaluatedCandidate[];
+  excluded: ExcludedProduct[];
 }
 
 /**
- * Construit les recommandations personnalisées à partir du profil, de la routine active
- * (étapes générées + produits ajoutés manuellement) et du catalogue local.
+ * Évalue chaque produit du catalogue vis-à-vis du profil selon les règles reco-rules-v1 :
+ *  - exclusion absolue des allergènes déclarés et ingrédients à éviter (`findDeclaredConflicts`) ;
+ *  - exclusion des formules interdites UE, à risque pendant la grossesse/allaitement ;
+ *  - exclusion des INCI manquantes ou non reconnues ;
+ *  - exclusion des formules peu adaptées aux peaux sensibles (adéquation < 55) ;
+ *  - les produits retenus sont analysés (score, sous-scores, raisons).
+ * Partagé par les recommandations de routine et les suggestions de produits par étape.
  */
-export function buildRecommendations(
-  profile: AnalysisProfile,
-  products: Product[],
-  opts: RecommendationsOptions = {},
-): RecommendationsResult {
-  const generatedAt = new Date().toISOString();
+export function evaluateProducts(profile: AnalysisProfile, products: Product[]): ProductEvaluation {
   const pregnant = !!(profile.pregnancy || profile.breastfeeding);
   const sensitive = profile.sensitivity === 'high';
-  const shortRoutine = !!profile.preferences?.includes('short_routine');
-  const maxOptional = Math.max(0, Math.min(2, opts.maxOptional ?? 1));
-
-  const productById = new Map(products.map((p) => [p.id, p]));
-  const routineSteps: Array<RoutineLikeStep & { period: 'am' | 'pm' }> = [
-    ...(opts.routine?.amSteps || []).map((s) => ({ ...s, period: 'am' as const })),
-    ...(opts.routine?.pmSteps || []).map((s) => ({ ...s, period: 'pm' as const })),
-  ];
-  const routineProductList = opts.routineProducts || [];
-  const alreadyInRoutineIds = new Set<string>();
-  const covered = { am: new Map<ProductCategory, string>(), pm: new Map<ProductCategory, string>() };
-
-  for (const step of routineSteps) {
-    const cat = normalizedCategory(step.category);
-    if (step.productId) alreadyInRoutineIds.add(step.productId);
-    if (cat) covered[step.period].set(cat, step.productId || step.key || cat);
-  }
-  for (const rp of routineProductList) {
-    const p = productById.get(rp.productId);
-    if (!p) continue;
-    alreadyInRoutineIds.add(rp.productId);
-    const cat = normalizedCategory(p.category);
-    if (!cat) continue;
-    if (rp.period === 'am' || rp.period === 'both') covered.am.set(cat, p.id);
-    if (rp.period === 'pm' || rp.period === 'both') covered.pm.set(cat, p.id);
-  }
-  const routineHasSteps = routineSteps.length > 0 || routineProductList.length > 0;
-
-  // --- Éligibilité de chaque produit + exclusions expliquées ---
-  interface Candidate {
-    product: Product;
-    analysis: CosmeticAnalysis;
-    rank: number;
-  }
-  const candidates: Candidate[] = [];
+  const candidates: EvaluatedCandidate[] = [];
   const excluded: ExcludedProduct[] = [];
   const exclude = (p: Product, kind: ExcludedProduct['kind'], reasons: string[]) => {
     excluded.push({ productId: p.id, name: p.name, brand: p.brand, category: p.category, kind, reasons });
@@ -388,6 +304,110 @@ export function buildRecommendations(
     }
     candidates.push({ product, analysis, rank: rankScore(analysis) });
   }
+  return { candidates, excluded };
+}
+
+function frequencyFor(step: CoreStep, a: CosmeticAnalysis): string {
+  const names = a.matched.map((m) => m.canonical.toLowerCase()).join(' ');
+  if (step.category === 'sunscreen') return 'Chaque matin, à renouveler toutes les 2 heures en extérieur';
+  if (step.category === 'cleanser') return step.period === 'am' ? 'Chaque matin' : 'Chaque soir';
+  if (step.category === 'moisturizer') return step.period === 'am' ? 'Chaque matin' : 'Chaque soir';
+  if (step.category === 'eye') return 'Chaque soir (facultatif)';
+  if (/retinol|retinal|retinyl|retinoate/.test(names)) return '2 soirs par semaine pendant 2 semaines, puis 3 à 4 soirs par semaine selon la tolérance';
+  if (/salicylic acid|glycolic acid|lactic acid|mandelic acid/.test(names)) return '2 à 3 soirs par semaine, jamais le même soir qu’un rétinoïde';
+  return 'Chaque soir';
+}
+
+function buildReasons(step: CoreStep, product: Product, analysis: CosmeticAnalysis, profile: AnalysisProfile): string[] {
+  const reasons: string[] = [];
+  const concernSet = new Set(profile.concerns || []);
+  const goalSet = new Set(profile.goals || []);
+  const base = STEP_RATIONALE[step.stepKey];
+  if (base) reasons.push(base);
+
+  // Actifs reconnus en lien direct avec les préoccupations / objectifs du profil.
+  let linked = 0;
+  for (const m of analysis.matched) {
+    if (m.role !== 'benefit') continue;
+    const info = findIngredient(m.canonical);
+    if (!info) continue;
+    const byConcern = (info.concerns || []).filter((c) => concernSet.has(c)).length;
+    const byGoal = (info.goals || []).filter((g) => goalSet.has(g)).length;
+    if (byConcern + byGoal === 0) continue;
+    const benefit = info.benefits?.[0] || firstSentence(info.description);
+    const fn = (info.functions || []).slice(0, 2).join(', ');
+    reasons.push(`Contient ${info.displayName || info.inci}${fn ? ` (${fn})` : ''} : ${benefit}`);
+    linked += 1;
+    if (linked >= 3) break;
+  }
+  if (linked === 0) {
+    const fn = analysis.matched.find((m) => m.functions.length)?.functions.slice(0, 2).join(', ');
+    if (fn) reasons.push(`Formule compatible avec cette étape (${fn.toLowerCase()}).`);
+  }
+  reasons.push(
+    `Score d’adéquation ${analysis.score}/100 (${analysis.grade}) : sécurité ${analysis.subscores.safety}, efficacité ${analysis.subscores.effectiveness}, adéquation ${analysis.subscores.suitability}.`,
+  );
+  if (product.data_status === 'complete') reasons.push('Fiche produit jugée complète (nom, marque, INCI, photo et catégorie renseignés).');
+  return reasons;
+}
+
+export function buildCautions(product: Product, analysis: CosmeticAnalysis): string[] {
+  const out: string[] = [];
+  for (const f of analysis.flags) out.push(f);
+  const negatives = analysis.breakdown
+    .filter((b) => (b.axis === 'suitability' || b.axis === 'safety') && b.delta <= -5)
+    .sort((a, b) => a.delta - b.delta)
+    .slice(0, 2)
+    .map((b) => b.reason);
+  for (const n of negatives) if (!out.includes(n)) out.push(n);
+  if (analysis.coverage < 0.6) {
+    out.push(`Liste INCI partiellement reconnue (${Math.round(analysis.coverage * 100)} %) : l’évaluation peut être incomplète.`);
+  }
+  const missing = missingProductFields(product).map((m) => m.label);
+  if (missing.length) out.push(`Informations manquantes sur la fiche : ${missing.join(', ')}.`);
+  return out;
+}
+
+/**
+ * Construit les recommandations personnalisées à partir du profil, de la routine active
+ * (étapes générées + produits ajoutés manuellement) et du catalogue local.
+ */
+export function buildRecommendations(
+  profile: AnalysisProfile,
+  products: Product[],
+  opts: RecommendationsOptions = {},
+): RecommendationsResult {
+  const generatedAt = new Date().toISOString();
+  const shortRoutine = !!profile.preferences?.includes('short_routine');
+  const maxOptional = Math.max(0, Math.min(2, opts.maxOptional ?? 1));
+
+  const productById = new Map(products.map((p) => [p.id, p]));
+  const routineSteps: Array<RoutineLikeStep & { period: 'am' | 'pm' }> = [
+    ...(opts.routine?.amSteps || []).map((s) => ({ ...s, period: 'am' as const })),
+    ...(opts.routine?.pmSteps || []).map((s) => ({ ...s, period: 'pm' as const })),
+  ];
+  const routineProductList = opts.routineProducts || [];
+  const alreadyInRoutineIds = new Set<string>();
+  const covered = { am: new Map<ProductCategory, string>(), pm: new Map<ProductCategory, string>() };
+
+  for (const step of routineSteps) {
+    const cat = normalizedCategory(step.category);
+    if (step.productId) alreadyInRoutineIds.add(step.productId);
+    if (cat) covered[step.period].set(cat, step.productId || step.key || cat);
+  }
+  for (const rp of routineProductList) {
+    const p = productById.get(rp.productId);
+    if (!p) continue;
+    alreadyInRoutineIds.add(rp.productId);
+    const cat = normalizedCategory(p.category);
+    if (!cat) continue;
+    if (rp.period === 'am' || rp.period === 'both') covered.am.set(cat, p.id);
+    if (rp.period === 'pm' || rp.period === 'both') covered.pm.set(cat, p.id);
+  }
+  const routineHasSteps = routineSteps.length > 0 || routineProductList.length > 0;
+
+  // --- Éligibilité de chaque produit + exclusions expliquées (règles partagées reco-rules-v1) ---
+  const { candidates, excluded } = evaluateProducts(profile, products);
 
   // --- Étapes manquantes (essentielles puis facultatives pertinentes) ---
   const essentialGaps: CoreStep[] = CORE_STEPS.filter((s) => !covered[s.period].has(s.category));
@@ -411,9 +431,9 @@ export function buildRecommendations(
     optionalGaps.push({ period: 'pm', category: 'eye', stepKey: 'eye-pm', title: 'Contour des yeux (facultatif)', priority: 'optional' });
   }
 
-  const chosen: Array<{ step: CoreStep; candidate: Candidate }> = [];
+  const chosen: Array<{ step: CoreStep; candidate: EvaluatedCandidate }> = [];
 
-  const pickFor = (step: CoreStep): Candidate | null => {
+  const pickFor = (step: CoreStep): EvaluatedCandidate | null => {
     // Un produit déjà présent dans la routine n'est jamais reproposé. En revanche, un même
     // produit peut couvrir la même catégorie le matin ET le soir (ex. un seul hydratant),
     // ce qui évite de pousser à l'achat d'un second produit inutile.

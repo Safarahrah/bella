@@ -422,5 +422,108 @@
       "disabled": "desactivada"
     },
     "unexpected": "Respuesta inesperada del servidor de pagos."
+  },
+  "suggestions": {
+    "eyebrow": "Sugerencias de productos",
+    "title": "Tus productos, paso a paso",
+    "subtitle": "Productos reales del catálogo, verificados según tu perfil, tus preocupaciones y tu análisis facial. Cada producto se clasifica con una puntuación de compatibilidad explicada por reglas claras.",
+    "loading": "Cargando sugerencias…",
+    "noProfile": "Completa tu perfil de piel para recibir sugerencias de productos para cada paso.",
+    "noProfileCta": "Completar mi perfil",
+    "photoAlt": "Foto de {name}",
+    "brandUnknown": "Marca no indicada",
+    "compatibility": "Compatibilidad {percent} %",
+    "compatLabel": {
+      "high": "Excelente",
+      "good": "Buena",
+      "medium": "Media",
+      "low": "Baja"
+    },
+    "compatAria": "Compatibilidad de {name}: {percent} %",
+    "subscoresLine": "Seguridad {safety} · Eficacia {effectiveness} · Idoneidad {suitability}",
+    "inRoutine": "En mi rutina",
+    "actives": "Activos clave",
+    "whyTitle": "Por qué este producto",
+    "whyActive": "Contiene {name}, un activo específico para tus preocupaciones y objetivos.",
+    "whyScore": "Compatibilidad {compatibility} %: seguridad {safety}, eficacia {effectiveness}, idoneidad {suitability}.",
+    "whyDataComplete": "Ficha de producto completa (nombre, marca, INCI, foto y categoría indicados).",
+    "whyFormula": "Fórmula compatible con este paso ({functions}).",
+    "cautions": "Puntos de atención",
+    "addAria": "Añadir {name} a mi rutina",
+    "adding": "Añadiendo…",
+    "addToRoutine": "Añadir a mi rutina",
+    "viewSheet": "Ver la ficha",
+    "added": "Producto añadido a tu rutina.",
+    "addedWarning": "Producto añadido a tu rutina. Nota: {warnings}",
+    "summary": "{usable} productos utilizables de {total} en el catálogo",
+    "faceUsed": "Análisis facial del {date} tenido en cuenta",
+    "faceNone": "Sin análisis facial reciente",
+    "periodLabel": "Periodo",
+    "period": {
+      "am": "Mañana",
+      "pm": "Noche"
+    },
+    "stepTitle": {
+      "cleanser-am": "Limpiador",
+      "toner-am": "Tónico",
+      "serum-am": "Sérum",
+      "moisturizer-am": "Hidratante",
+      "sunscreen-am": "Protección solar (SPF)",
+      "cleanser-pm": "Limpiador",
+      "toner-pm": "Tónico",
+      "serum-pm": "Sérum",
+      "moisturizer-pm": "Hidratante"
+    },
+    "priority": {
+      "essential": "Esencial",
+      "optional": "Opcional"
+    },
+    "eligibleCount": "{count} elegible(s)",
+    "whyStep": {
+      "cleanser-am": "Paso esencial de la mañana: elimina el sebo nocturno sin dañar la barrera cutánea.",
+      "cleanser-pm": "Paso esencial de la noche: elimina la contaminación, el sebo y los restos de maquillaje.",
+      "toner-am": "Tónico opcional de la mañana: refresca la piel y aporta una primera capa de hidratación o calma.",
+      "toner-pm": "Tónico opcional de la noche: refresca y prepara la piel para los cuidados siguientes.",
+      "serum-am": "Sérum opcional de la mañana: activo específico acorde con tus preocupaciones, sin activos fuertemente fotosensibilizantes.",
+      "serum-pm": "Sérum opcional de la noche: activo específico (retinoide, exfoliante suave o hidratante) que conviene introducir progresivamente.",
+      "moisturizer-am": "Paso esencial de la mañana: preserva la hidratación y la barrera cutánea durante el día.",
+      "moisturizer-pm": "Paso esencial de la noche: favorece la reparación nocturna y la tolerancia a los activos.",
+      "sunscreen-am": "Paso esencial de la mañana: ayuda a proteger frente a los rayos UV y el fotoenvejecimiento."
+    },
+    "emptyStep": "Ningún producto del catálogo corresponde a este paso para tu perfil por ahora.",
+    "excludedToggle": "{count} producto(s) descartado(s) para tu perfil",
+    "excludedKind": {
+      "allergen": "Alérgeno declarado",
+      "avoid": "Ingrediente a evitar",
+      "pregnancy": "Embarazo / lactancia",
+      "sensitivity": "Sensibilidad",
+      "budget": "Presupuesto",
+      "other": "No evaluable"
+    },
+    "excludedNote": "Estos productos no se proponen: alérgenos declarados, ingredientes a evitar, precauciones por embarazo/lactancia, fórmulas prohibidas, INCI no evaluable o sensibilidad alta.",
+    "offersNote": "Los precios en dólares canadienses (CAD) y los enlaces de compra solo proceden de una API o un programa de afiliación oficial, con fecha de actualización. Ningún precio ni enlace se estima o inventa.",
+    "affiliateNote": "Algunos enlaces de compra son enlaces de afiliación: cada oferta lo indica. No influyen en la clasificación ni en la compatibilidad.",
+    "disclaimer": "Información educativa que no sustituye el consejo médico o dermatológico. Prueba cualquier producto nuevo en una pequeña zona y detente en caso de irritación.",
+    "budget": {
+      "label": "Presupuesto por producto (CAD)",
+      "any": "Sin límite",
+      "option": "{max} CAD o menos",
+      "applied": "Presupuesto ≤ {max} CAD aplicado a las ofertas oficiales",
+      "unavailable": "Presupuesto guardado pero no aplicado: no hay ninguna oferta oficial en CAD disponible por ahora. No se muestra ningún precio."
+    },
+    "offer": {
+      "at": "en {retailer}",
+      "updated": "Actualizado el {date}",
+      "affiliate": "Enlace de afiliación",
+      "merchant": "Enlace oficial del comercio",
+      "buy": "Comprar",
+      "reason": {
+        "not_configured": "Precio y enlace no disponibles: no hay ninguna fuente oficial de precios conectada.",
+        "unavailable": "Precio y enlace temporalmente no disponibles: la fuente oficial de precios no responde.",
+        "no_offer": "No hay ninguna oferta oficial en CAD para este producto."
+      }
+    },
+    "source": "Datos del producto: {source}",
+    "sourceLink": "Ver la fuente"
   }
 }

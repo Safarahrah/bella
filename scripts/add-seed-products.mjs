@@ -12,6 +12,10 @@ const EXTRA = [
   { barcode: '8809738316146', category: 'eye', routineStep: 'Contour des yeux', productType: 'Sérum contour des yeux' },
   { barcode: '3606000537316', category: 'treatment', routineStep: 'Rétinoïde', productType: 'Sérum rétinol' },
   { barcode: '3337875698696', category: 'sunscreen', routineStep: 'Protection solaire', productType: 'Lait solaire SPF 50+' },
+  // Toniques (étape « tonique » du parcours de suggestions) — données Open Beauty Facts (ODbL).
+  { barcode: '0041507051706', category: 'toner', routineStep: 'Tonique', productType: 'Tonique hydratant' },
+  { barcode: '0849154081790', category: 'toner', routineStep: 'Tonique', productType: 'Tonique hydratant' },
+  { barcode: '5061078390085', category: 'toner', routineStep: 'Tonique', productType: 'Tonique hydratant' },
 ];
 const existing = JSON.parse(fs.readFileSync(OUT, 'utf8'));
 const seen = new Set(existing.map((p) => p.barcode));
