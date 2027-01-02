@@ -15,7 +15,7 @@
     "demoButton": "Usar la cuenta de demostración",
     "demoHint": "Cuenta de demostración creada por el seed de desarrollo: perfil, rutina y diario precargados.",
     "noAccount": "¿Aún no tienes cuenta?",
-    "createAccount": "Crear una cuenta gratis",
+    "createAccount": "Crear una cuenta",
     "language": "Idioma",
     "oauth": {
       "indisponible": "El inicio de sesión con Google no está configurado en esta instalación. Usa tu correo electrónico y tu contraseña.",
@@ -47,7 +47,7 @@
       "navPricing": "Precios",
       "navFaq": "Preguntas frecuentes",
       "login": "Iniciar sesión",
-      "register": "Empezar gratis"
+      "register": "Empezar"
     },
     "footer": {
       "logoAria": "BELLA — inicio",
@@ -72,9 +72,9 @@
       "titleLine1": "Tu piel tiene una historia.",
       "titleLine2": "Aprendamos a leerla.",
       "text": "BELLA reúne un perfil de piel riguroso, una rutina personalizada, un catálogo Open Beauty Facts enriquecido y recomendaciones verificadas para dejar de adivinar qué necesita tu piel.",
-      "ctaPrimary": "Crear mi perfil gratis",
+      "ctaPrimary": "Crear mi cuenta",
       "ctaSecondary": "Descubrir el método",
-      "tick1": "Sin tarjeta bancaria",
+      "tick1": "Suscripción Pro a US$19.99 / mes",
       "tick2": "Fotos cifradas",
       "tick3": "Sin promesas de milagros"
     },
@@ -124,7 +124,7 @@
     "features": {
       "eyebrow": "Funciones",
       "title": "Todo lo necesario para entender, sin prometer de más.",
-      "cta": "Probar ahora",
+      "cta": "Empezar",
       "items": [
         {
           "title": "Un perfil que se parece a ti",
@@ -236,50 +236,25 @@
     },
     "pricing": {
       "eyebrow": "Precios sencillos",
-      "title": "Empieza gratis. Mejora si te resulta útil.",
-      "text": "Pagos procesados por Stripe. Sin permanencia, cancelable en cualquier momento.",
-      "featuredBadge": "El más elegido",
-      "freePrice": "Gratis",
+      "title": "Una sola oferta, todo BELLA.",
+      "text": "Una suscripción mensual BELLA Pro a US$19.99, sin prueba gratuita. Pagos procesados por Stripe, cancelable en cualquier momento.",
+      "featuredBadge": "Oferta única",
       "soonPrice": "Próximamente",
       "perMonth": "{price} / mes",
-      "ctaFree": "Crear mi cuenta",
       "ctaChoose": "Elegir {plan}",
-      "note": "Los planes de pago requieren configurar Stripe en la instancia. Si no, la aplicación lo indica claramente y no se simula ningún pago.",
+      "note": "La suscripción BELLA Pro requiere configurar Stripe en la instancia. Si no, la aplicación lo indica claramente y no se simula ningún pago.",
       "plans": {
-        "free": {
-          "name": "Descubrimiento",
-          "tagline": "Para descubrir tu perfil de piel y una rutina básica.",
-          "highlights": [
-            "Perfil de piel completo",
-            "Rutina de mañana y noche personalizada",
-            "1 escaneo facial al mes",
-            "3 escaneos cosméticos y 3 alimentarios al día",
-            "5 mensajes al asistente de IA al día",
-            "Exportación y eliminación de tus datos"
-          ]
-        },
-        "plus": {
-          "name": "Plus",
-          "tagline": "Para seguir tu piel a lo largo del tiempo y ajustar tu rutina.",
-          "highlights": [
-            "Todo Descubrimiento",
-            "20 escaneos faciales al mes",
-            "Comparación antes/después y gráficos",
-            "100 escaneos cosméticos y alimentarios al día",
-            "80 mensajes al asistente de IA al día",
-            "Diario, recordatorios y resumen semanal"
-          ]
-        },
         "pro": {
           "name": "Pro",
           "tagline": "Para una rutina muy seguida y un uso intensivo.",
           "highlights": [
-            "Todo Plus",
+            "Perfil de piel completo con historial conservado",
+            "Rutina de mañana y noche personalizada y recomendaciones verificadas",
             "60 escaneos faciales al mes",
-            "500 escaneos de productos al día",
-            "300 mensajes de IA al día",
-            "Historial de perfil conservado",
-            "Soporte prioritario (según el canal configurado)"
+            "500 escaneos cosméticos y 500 alimentarios al día",
+            "300 mensajes al asistente de IA al día",
+            "Diario, recordatorios, comparación antes/después, gráficos y resumen semanal",
+            "Exportación y eliminación de tus datos en cualquier momento"
           ]
         }
       }
@@ -313,16 +288,16 @@
           "a": "Las fotos se recodifican para eliminar sus metadatos, se cifran en reposo (AES-256-GCM) y solo tú puedes acceder a ellas. Puedes exportar todos tus datos (incluidos tus productos añadidos y notificaciones) o eliminar definitivamente tu cuenta en cualquier momento."
         },
         {
-          "q": "¿Puedo usar BELLA gratis?",
-          "a": "Sí. El plan Descubrimiento incluye el perfil, la rutina, las recomendaciones, un escaneo facial al mes, escaneos de productos diarios y el asistente de IA con una cuota diaria. Los planes de pago aumentan las cuotas y desbloquean la comparación y los gráficos avanzados."
+          "q": "¿Hay prueba gratuita?",
+          "a": "No. BELLA ofrece únicamente la suscripción BELLA Pro a US$19.99 al mes, sin prueba gratuita. Puedes crear una cuenta gratis, completar tu perfil de piel y consultar tu suscripción; las funciones de análisis (rutina, escaneos, asistente de IA, seguimiento) requieren una suscripción Pro activa, cancelable en cualquier momento."
         }
       ]
     },
     "cta": {
       "eyebrow": "Tu piel, sin imposiciones",
       "title": "Dedica dos minutos a conocer tu piel.",
-      "text": "El perfil, la rutina y el primer análisis están incluidos en el plan gratuito. Tú mantienes el control de tus datos en cada etapa.",
-      "primary": "Empezar gratis",
+      "text": "Crea tu cuenta, completa tu perfil de piel y activa BELLA Pro a US$19.99 al mes para acceder a la rutina, los escaneos y el seguimiento. Tú mantienes el control de tus datos en cada etapa.",
+      "primary": "Crear mi cuenta",
       "secondary": "Ya tengo cuenta"
     },
     "scan": {
@@ -333,5 +308,119 @@
       "floatTitle": "Puntos de referencia y zonas explicados",
       "floatText": "Ilustración: tus fotos permanecen en tu navegador"
     }
+  },
+  "register": {
+    "eyebrow": "Bienvenida",
+    "title": "Crea tu espacio",
+    "subtitle": "Crea tu cuenta, completa tu perfil de piel y activa BELLA Pro (US$19.99 / mes) para acceder a la rutina, los escaneos y el seguimiento.",
+    "errorAccept": "Debes aceptar las condiciones de uso y la política de privacidad.",
+    "googleConsent": "Al continuar con Google, aceptas las <terms>condiciones de uso</terms> y la <privacy>política de privacidad</privacy>, y entiendes que BELLA no ofrece un diagnóstico médico.",
+    "orEmail": "o con una dirección de correo electrónico",
+    "nameLabel": "Nombre o apodo",
+    "namePlaceholder": "Camila",
+    "emailLabel": "Dirección de correo electrónico",
+    "emailPlaceholder": "tu@ejemplo.com",
+    "passwordLabel": "Contraseña",
+    "passwordPlaceholder": "Mínimo 10 caracteres",
+    "passwordHint": "Al menos 10 caracteres, con al menos una letra y un número.",
+    "acceptTerms": "Acepto las <terms>condiciones de uso</terms> de BELLA.",
+    "acceptPrivacy": "He leído la <privacy>política de privacidad</privacy> y entiendo que BELLA no ofrece un diagnóstico médico.",
+    "submit": "Crear mi cuenta",
+    "submitting": "Creando cuenta…",
+    "alreadyAccount": "¿Ya tienes cuenta?",
+    "login": "Iniciar sesión"
+  },
+  "billing": {
+    "eyebrow": "Mi cuenta",
+    "title": "Suscripción y facturación",
+    "subtitle": "Una única suscripción: BELLA Pro a US$19.99 al mes, sin prueba gratuita. Los pagos los gestiona Stripe, solo en modo de prueba en esta instalación.",
+    "back": "Volver a la vista general",
+    "planPro": "Pro",
+    "noSubscription": "Sin suscripción activa",
+    "status": {
+      "active": "Activo",
+      "trialing": "Periodo de prueba",
+      "past_due": "Pago vencido",
+      "canceled": "Cancelado",
+      "unpaid": "Impagado",
+      "incomplete": "Incompleto",
+      "incomplete_expired": "Caducado",
+      "paused": "En pausa"
+    },
+    "notice": {
+      "demo": "Modo demostración: la suscripción BELLA Pro se ha activado sin un pago real (ALLOW_BILLING_DEMO=true). No se ha cobrado ninguna tarjeta.",
+      "success": "Pago de prueba de Stripe finalizado. La confirmación definitiva llega mediante un webhook firmado: actualiza la página en unos segundos si el plan aún no está actualizado.",
+      "cancel": "Pago cancelado: no se ha cobrado ningún importe y tu suscripción no ha cambiado.",
+      "required": "Se requiere una suscripción BELLA Pro activa para acceder a esta función.",
+      "welcome": "¡Bienvenido! Tu cuenta está creada. Completa tu perfil de piel y activa BELLA Pro para desbloquear la rutina, los escaneos y el seguimiento."
+    },
+    "unavailable": {
+      "title": "Pagos en línea no disponibles en esta instalación",
+      "missingKey": "No hay ninguna clave de Stripe configurada (falta <code>STRIPE_SECRET_KEY</code>).",
+      "notTestKey": "La clave de Stripe proporcionada no es una clave de prueba (<code>sk_test_…</code>): los pagos reales se rechazan por seguridad.",
+      "missingWebhook": "El secreto del webhook (<code>STRIPE_WEBHOOK_SECRET</code>) no está configurado: sin él, las suscripciones no pueden activarse de forma fiable.",
+      "missingPrice": "El identificador de precio (<code>STRIPE_PRICE_PRO_MONTHLY</code>) no está configurado.",
+      "noPayment": "No se puede realizar ningún pago y la suscripción BELLA Pro no se puede contratar por el momento.",
+      "demoOn": "El modo demostración explícito está activado: la activación de BELLA Pro puede simularse sin ningún pago real.",
+      "demoOff": "Configura Stripe en modo de prueba (ver docs/BELLA_DEPLOYMENT.md) para activar las suscripciones."
+    },
+    "testMode": {
+      "title": "Stripe en modo de prueba",
+      "text": "Esta instalación utiliza Stripe en modo de prueba: no es posible ninguna transacción real. Usa las tarjetas de prueba de Stripe (p. ej. 4242 4242 4242 4242). La suscripción solo se activa al recibir un webhook firmado."
+    },
+    "current": {
+      "eyebrow": "Tu suscripción",
+      "pro": "Plan Pro",
+      "none": "Sin suscripción activa",
+      "renewsOn": "Renovación el {date}",
+      "endsOn": "Termina el {date}",
+      "canceledEnd": "Cancelado al final del periodo",
+      "portal": "Gestionar / cancelar con Stripe",
+      "portalBusy": "Abriendo…",
+      "portalText": "El portal de facturación de Stripe permite actualizar tu método de pago, descargar tus facturas y cancelar. La cancelación surte efecto al final del periodo en curso: conservas tus ventajas hasta esa fecha."
+    },
+    "plan": {
+      "badgeCurrent": "Tu plan actual",
+      "badgeFeatured": "Oferta única",
+      "cta": "Elegir BELLA Pro — pago de prueba",
+      "ctaDemo": "Simular BELLA Pro (demo, sin pago)",
+      "unavailable": "No disponible — Stripe no configurado",
+      "current": "Plan actual",
+      "redirecting": "Redirigiendo…",
+      "redirectHint": "Serás redirigido al pago seguro de Stripe (modo de prueba)."
+    },
+    "payments": {
+      "title": "Historial de pagos",
+      "subtitle": "Alimentado por los eventos de facturación de Stripe recibidos mediante webhook firmado.",
+      "empty": "Aún no hay pagos registrados.",
+      "date": "Fecha",
+      "description": "Descripción",
+      "amount": "Importe",
+      "status": "Estado",
+      "invoice": "Factura",
+      "defaultDesc": "Suscripción BELLA Pro",
+      "paid": "Pagado",
+      "view": "Ver"
+    },
+    "what": {
+      "title": "Qué incluye BELLA Pro",
+      "text": "Las cuotas se comprueban en el servidor en cada escaneo y mensaje: 60 escaneos faciales en 30 días móviles, 500 escaneos cosméticos y 500 alimentarios al día, 300 mensajes de IA al día. Los gráficos, la comparación antes/después y el historial de perfil están incluidos."
+    },
+    "rights": {
+      "title": "Tus derechos",
+      "text": "Puedes cancelar en cualquier momento desde el portal de Stripe. Para eliminar tus datos o tu cuenta, ve a <settings>Configuración y datos</settings>. Consulta también las <terms>condiciones de uso</terms>."
+    },
+    "webhookReminder": "Recordatorio técnico: en una instalación conectada a Stripe, el webhook <code>/api/billing/webhook</code> debe declararse en el panel de Stripe con los eventos <code>checkout.session.completed</code>, <code>customer.subscription.*</code> e <code>invoice.paid</code> / <code>invoice.payment_failed</code>. Sin él, la suscripción no se sincronizaría.",
+    "serverState": "Estado del servidor: clave {key} · webhook {webhook} · precio {price} · demo {demo}.",
+    "server": {
+      "keyPresent": "prueba detectada",
+      "keyNonTest": "no prueba rechazada",
+      "keyAbsent": "ausente",
+      "configured": "configurado",
+      "absent": "ausente",
+      "allowed": "activada",
+      "disabled": "desactivada"
+    },
+    "unexpected": "Respuesta inesperada del servidor de pagos."
   }
 }

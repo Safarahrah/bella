@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, clientIp, enforceRateLimit, errorResponse, json, readJson } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 import { messageSchema } from '@/lib/validation';
 import { checkQuota, recordUsage } from '@/lib/usage';
@@ -17,7 +18,7 @@ export const maxDuration = 60;
 export async function POST(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const ip = clientIp(req);
     enforceRateLimit(`assistant:${user.id}`, 30, 5 * 60 * 1000);
     const body = messageSchema.parse(await readJson(req));
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest) {
       conversationId = created!.id;
     }
 
-    await checkQuota(user.id, user.plan, 'assistant_message');
+    await checkQuota(user.id, 'assistant_message');
 
     const prev = await query<{ role: 'user' | 'assistant'; content: string }>(
       `SELECT role, content FROM messages WHERE conversation_id = $1 AND role IN ('user','assistant') ORDER BY created_at DESC, id DESC LIMIT 12`,

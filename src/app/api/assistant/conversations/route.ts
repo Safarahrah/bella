@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, errorResponse, json, readJson } from '@/lib/http';
-import { requireUser } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 import { conversationSchema } from '@/lib/validation';
 
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const conversations = await query(
       `SELECT c.id, c.title, c.provider, c.model, c.created_at, c.updated_at,
               (SELECT content FROM messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
@@ -25,7 +25,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const body = conversationSchema.parse(await readJson(req));
     const row = await queryOne(
       'INSERT INTO conversations (user_id, title) VALUES ($1, $2) RETURNING id, title, provider, model, created_at, updated_at',

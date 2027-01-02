@@ -26,7 +26,7 @@ export default function TermsPage() {
       </p>
       <h2>5. Prix et abonnements</h2>
       <p>
-        Le plan Découverte est gratuit. Les plans Plus et Pro sont proposés sous forme d’abonnement mensuel. Lorsque Stripe est configuré, le paiement est traité par Stripe et l’abonnement est régi par les conditions de Stripe. Vous pouvez résilier à tout moment ; l’accès aux fonctionnalités payantes reste actif jusqu’à la fin de la période en cours. Aucun paiement réel n’est possible sur une installation dont Stripe n’est pas configuré.
+        BELLA propose une offre unique : l’abonnement mensuel BELLA Pro à 19,99 USD (US$19.99) par mois, sans essai gratuit. La création d’un compte et le renseignement du profil de peau sont gratuits ; l’accès aux fonctions d’analyse (routine, scans, assistant IA, suivi) nécessite un abonnement BELLA Pro actif. Lorsque Stripe est configuré, le paiement est traité par Stripe et l’abonnement est régi par les conditions de Stripe. Vous pouvez résilier à tout moment ; l’accès aux fonctionnalités payantes reste actif jusqu’à la fin de la période en cours. Aucun paiement réel n’est possible sur une installation dont Stripe n’est pas configuré.
       </p>
       <h2>6. Utilisation acceptable</h2>
       <ul>

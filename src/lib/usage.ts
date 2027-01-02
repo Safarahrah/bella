@@ -1,12 +1,14 @@
-import { PLAN_LIMITS, whatForPlan, type PlanId } from './constants';
+import { PLAN_LIMITS, type PlanId } from './constants';
 import { query, queryOne } from './db';
 import { HttpError } from './auth';
 
 export type QuotaKind = 'face_scan' | 'cosmetic_scan' | 'food_scan' | 'assistant_message';
 
-/** Vérifie le quota du plan (sans consommer). Lève HttpError 402/429 avec un message clair. */
-export async function checkQuota(userId: string, planRaw: string, kind: QuotaKind): Promise<{ plan: PlanId; limit: number; used: number }> {
-  const plan = whatForPlan(planRaw);
+const PRO_PLAN: PlanId = 'pro';
+
+/** Vérifie le quota de l'abonnement BELLA Pro (sans consommer). Lève HttpError 429 avec un message clair. */
+export async function checkQuota(userId: string, kind: QuotaKind): Promise<{ plan: PlanId; limit: number; used: number }> {
+  const plan = PRO_PLAN;
   const limits = PLAN_LIMITS[plan];
   let limit: number;
   let used: number;
@@ -40,11 +42,7 @@ export async function checkQuota(userId: string, planRaw: string, kind: QuotaKin
     used = Number(row?.n || 0);
   }
   if (used >= limit) {
-    const msg =
-      plan === 'free'
-        ? `Quota atteint pour le plan Découverte (${limit}). Passez à un plan supérieur ou réessayez plus tard.`
-        : `Quota atteint (${used}/${limit}). Réessayez plus tard ou passez au plan Pro.`;
-    throw new HttpError(429, msg);
+    throw new HttpError(429, `Quota atteint (${used}/${limit}) pour votre abonnement BELLA Pro. Réessayez plus tard.`);
   }
   return { plan, limit, used };
 }
@@ -53,9 +51,8 @@ export async function recordUsage(userId: string, kind: QuotaKind): Promise<void
   await query('INSERT INTO usage_events (user_id, kind) VALUES ($1, $2)', [userId, kind]);
 }
 
-export async function getUsageSummary(userId: string, planRaw: string): Promise<Record<QuotaKind, { used: number; limit: number }>> {
-  const plan = whatForPlan(planRaw);
-  const limits = PLAN_LIMITS[plan];
+export async function getUsageSummary(userId: string): Promise<Record<QuotaKind, { used: number; limit: number }>> {
+  const limits = PLAN_LIMITS[PRO_PLAN];
   const row = await queryOne<{ face: string; cosmetic: string; food: string; assistant: string }>(
     `SELECT
        (SELECT count(*) FROM usage_events WHERE user_id = $1 AND kind = 'face_scan' AND created_at > now() - interval '30 days')::text AS face,

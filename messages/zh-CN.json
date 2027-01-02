@@ -15,7 +15,7 @@
     "demoButton": "使用演示账号",
     "demoHint": "演示账号由开发种子数据创建：已预填皮肤档案、护肤流程和日志。",
     "noAccount": "还没有账号？",
-    "createAccount": "免费创建账号",
+    "createAccount": "创建账号",
     "language": "语言",
     "oauth": {
       "indisponible": "此安装未配置 Google 登录。请使用您的电子邮箱和密码。",
@@ -47,7 +47,7 @@
       "navPricing": "价格",
       "navFaq": "常见问题",
       "login": "登录",
-      "register": "免费开始"
+      "register": "立即开始"
     },
     "footer": {
       "logoAria": "BELLA — 首页",
@@ -72,9 +72,9 @@
       "titleLine1": "你的肌肤有自己的故事。",
       "titleLine2": "让我们一起读懂它。",
       "text": "BELLA 汇集了详尽的肌肤档案、个性化护肤流程、不断完善的 Open Beauty Facts 产品目录以及经过验证的建议——让你不再猜测肌肤需要什么。",
-      "ctaPrimary": "免费创建我的档案",
+      "ctaPrimary": "创建我的账户",
       "ctaSecondary": "了解我们的方法",
-      "tick1": "无需银行卡",
+      "tick1": "BELLA Pro 订阅 US$19.99 / 月",
       "tick2": "照片加密",
       "tick3": "不做奇迹承诺"
     },
@@ -124,7 +124,7 @@
     "features": {
       "eyebrow": "功能",
       "title": "了解肌肤所需的一切，绝不夸大其词。",
-      "cta": "立即体验",
+      "cta": "立即开始",
       "items": [
         {
           "title": "真正贴合你的肌肤档案",
@@ -236,50 +236,25 @@
     },
     "pricing": {
       "eyebrow": "简洁的价格",
-      "title": "免费开始，按需升级。",
-      "text": "由 Stripe 处理付款。无合约约束，可随时取消。",
-      "featuredBadge": "最多人选择",
-      "freePrice": "免费",
+      "title": "唯一方案，包含 BELLA 全部功能。",
+      "text": "BELLA Pro 月度订阅 US$19.99，无免费试用。由 Stripe 处理付款，可随时取消。",
+      "featuredBadge": "唯一方案",
       "soonPrice": "即将推出",
       "perMonth": "{price} / 月",
-      "ctaFree": "创建我的账户",
       "ctaChoose": "选择 {plan}",
-      "note": "付费方案需要在本实例中配置 Stripe。若未配置，应用会明确提示，且不会模拟任何付款。",
+      "note": "BELLA Pro 订阅需要在本实例中配置 Stripe。若未配置，应用会明确提示，且不会模拟任何付款。",
       "plans": {
-        "free": {
-          "name": "发现版",
-          "tagline": "了解你的肌肤档案并开始基础护肤流程。",
-          "highlights": [
-            "完整的肌肤档案",
-            "个性化早晚护肤流程",
-            "每月 1 次面部检测",
-            "每天 3 次化妆品和 3 次食品检测",
-            "每天 5 条 AI 助手消息",
-            "导出和删除你的数据"
-          ]
-        },
-        "plus": {
-          "name": "Plus",
-          "tagline": "长期跟踪肌肤变化并调整护肤流程。",
-          "highlights": [
-            "包含发现版全部功能",
-            "每月 20 次面部检测",
-            "前后对比与图表",
-            "每天 100 次化妆品和食品检测",
-            "每天 80 条 AI 助手消息",
-            "日志、提醒和每周总结"
-          ]
-        },
         "pro": {
           "name": "Pro",
           "tagline": "适合细致跟踪护肤流程和高频使用。",
           "highlights": [
-            "包含 Plus 全部功能",
+            "完整的肌肤档案并保留历史记录",
+            "个性化早晚护肤流程与经过验证的建议",
             "每月 60 次面部检测",
-            "每天 500 次产品检测",
-            "每天 300 条 AI 消息",
-            "保留档案历史记录",
-            "优先支持（视配置的渠道而定）"
+            "每天 500 次化妆品检测和 500 次食品检测",
+            "每天 300 条 AI 助手消息",
+            "日志、提醒、前后对比、图表和每周总结",
+            "随时导出和删除你的数据"
           ]
         }
       }
@@ -313,16 +288,16 @@
           "a": "照片会重新编码以去除元数据，静态加密（AES-256-GCM），且只有你可以访问。你可以随时导出全部数据（包括你添加的产品和反馈），或永久删除你的账户。"
         },
         {
-          "q": "可以免费使用 BELLA 吗？",
-          "a": "可以。发现版包含肌肤档案、护肤流程、建议、每月一次面部检测、每日产品检测，以及有每日额度的 AI 助手。付费方案会提高额度，并解锁对比和高级图表功能。"
+          "q": "有免费试用吗？",
+          "a": "没有。BELLA 仅提供 BELLA Pro 订阅，US$19.99 / 月，无免费试用。你可以免费创建账户、完善肌肤档案并查看订阅；分析功能（护肤流程、检测、AI 助手、跟踪）需要有效的 Pro 订阅，可随时取消。"
         }
       ]
     },
     "cta": {
       "eyebrow": "温柔对待你的肌肤",
       "title": "花两分钟，了解你的肌肤。",
-      "text": "档案、护肤流程和首次分析均包含在免费方案中。每一步，你都能掌控自己的数据。",
-      "primary": "免费开始",
+      "text": "创建账户并完善肌肤档案，然后开通 BELLA Pro（US$19.99 / 月）以使用护肤流程、检测和跟踪功能。每一步，你都能掌控自己的数据。",
+      "primary": "创建我的账户",
       "secondary": "我已有账户"
     },
     "scan": {
@@ -333,5 +308,119 @@
       "floatTitle": "特征点与区域说明",
       "floatText": "示意图——你的照片只留在浏览器中"
     }
+  },
+  "register": {
+    "eyebrow": "欢迎",
+    "title": "创建您的账户",
+    "subtitle": "创建账户、完善肌肤档案，然后开通 BELLA Pro（US$19.99 / 月）以使用护肤流程、检测和跟踪功能。",
+    "errorAccept": "您必须接受使用条款和隐私政策。",
+    "googleConsent": "继续使用 Google 即表示您接受<terms>使用条款</terms>和<privacy>隐私政策</privacy>，并理解 BELLA 不提供医疗诊断。",
+    "orEmail": "或使用邮箱地址",
+    "nameLabel": "姓名或昵称",
+    "namePlaceholder": "小美",
+    "emailLabel": "邮箱地址",
+    "emailPlaceholder": "you@example.com",
+    "passwordLabel": "密码",
+    "passwordPlaceholder": "至少 10 个字符",
+    "passwordHint": "至少 10 个字符，且包含至少一个字母和一个数字。",
+    "acceptTerms": "我接受 BELLA 的<terms>使用条款</terms>。",
+    "acceptPrivacy": "我已阅读<privacy>隐私政策</privacy>，并理解 BELLA 不提供医疗诊断。",
+    "submit": "创建我的账户",
+    "submitting": "正在创建账户…",
+    "alreadyAccount": "已有账户？",
+    "login": "登录"
+  },
+  "billing": {
+    "eyebrow": "我的账户",
+    "title": "订阅与账单",
+    "subtitle": "仅有一种订阅：BELLA Pro，US$19.99 / 月，无免费试用。付款由 Stripe 处理，本安装仅限测试模式。",
+    "back": "返回概览",
+    "planPro": "Pro",
+    "noSubscription": "无有效订阅",
+    "status": {
+      "active": "有效",
+      "trialing": "试用期",
+      "past_due": "付款逾期",
+      "canceled": "已取消",
+      "unpaid": "未付款",
+      "incomplete": "未完成",
+      "incomplete_expired": "已过期",
+      "paused": "已暂停"
+    },
+    "notice": {
+      "demo": "演示模式：BELLA Pro 订阅已在无真实付款的情况下开通（ALLOW_BILLING_DEMO=true）。未向任何银行卡扣款。",
+      "success": "Stripe 测试付款已完成。最终确认将通过签名 webhook 到达：如果方案尚未更新，请几秒后刷新页面。",
+      "cancel": "付款已取消：未扣除任何金额，您的订阅未发生变化。",
+      "required": "需要有效的 BELLA Pro 订阅才能使用此功能。",
+      "welcome": "欢迎！您的账户已创建。请完善肌肤档案，然后开通 BELLA Pro 以解锁护肤流程、检测和跟踪功能。"
+    },
+    "unavailable": {
+      "title": "此安装无法在线付款",
+      "missingKey": "未配置 Stripe 密钥（缺少 <code>STRIPE_SECRET_KEY</code>）。",
+      "notTestKey": "提供的 Stripe 密钥不是测试密钥（<code>sk_test_…</code>）：出于安全考虑，真实付款将被拒绝。",
+      "missingWebhook": "未配置 webhook 密钥（<code>STRIPE_WEBHOOK_SECRET</code>）：没有它，订阅无法可靠激活。",
+      "missingPrice": "未配置价格 ID（<code>STRIPE_PRICE_PRO_MONTHLY</code>）。",
+      "noPayment": "目前无法付款，也无法订阅 BELLA Pro。",
+      "demoOn": "已启用显式演示模式：可在无任何真实付款的情况下模拟开通 BELLA Pro。",
+      "demoOff": "请以测试模式配置 Stripe（参见 docs/BELLA_DEPLOYMENT.md）以启用订阅。"
+    },
+    "testMode": {
+      "title": "Stripe 测试模式",
+      "text": "此安装使用 Stripe 测试模式：无法进行任何真实交易。请使用 Stripe 测试卡（例如 4242 4242 4242 4242）。只有收到签名 webhook 后订阅才会激活。"
+    },
+    "current": {
+      "eyebrow": "您的订阅",
+      "pro": "Pro 方案",
+      "none": "无有效订阅",
+      "renewsOn": "续订日期：{date}",
+      "endsOn": "结束日期：{date}",
+      "canceledEnd": "期末取消",
+      "portal": "通过 Stripe 管理 / 取消",
+      "portalBusy": "正在打开…",
+      "portalText": "Stripe 账单门户可更新付款方式、下载发票和取消订阅。取消在当前周期结束时生效：在此之前您仍可使用各项功能。"
+    },
+    "plan": {
+      "badgeCurrent": "当前方案",
+      "badgeFeatured": "唯一方案",
+      "cta": "选择 BELLA Pro — 测试付款",
+      "ctaDemo": "模拟 BELLA Pro（演示，无需付款）",
+      "unavailable": "不可用 — 未配置 Stripe",
+      "current": "当前方案",
+      "redirecting": "正在跳转…",
+      "redirectHint": "您将跳转到 Stripe 安全付款页面（测试模式）。"
+    },
+    "payments": {
+      "title": "付款记录",
+      "subtitle": "由通过签名 webhook 接收的 Stripe 账单事件生成。",
+      "empty": "暂无付款记录。",
+      "date": "日期",
+      "description": "说明",
+      "amount": "金额",
+      "status": "状态",
+      "invoice": "发票",
+      "defaultDesc": "BELLA Pro 订阅",
+      "paid": "已付款",
+      "view": "查看"
+    },
+    "what": {
+      "title": "BELLA Pro 包含什么",
+      "text": "每次检测和消息都会在服务器端检查配额：滚动 30 天内 60 次面部检测，每天 500 次化妆品检测和 500 次食品检测，每天 300 条 AI 消息。包含图表、前后对比和档案历史记录。"
+    },
+    "rights": {
+      "title": "您的权利",
+      "text": "您可随时通过 Stripe 门户取消订阅。如需删除数据或账户，请前往<settings>设置与数据</settings>。另请参阅<terms>使用条款</terms>。"
+    },
+    "webhookReminder": "技术提醒：在连接 Stripe 的安装中，必须在 Stripe 控制台声明 webhook <code>/api/billing/webhook</code>，并订阅事件 <code>checkout.session.completed</code>、<code>customer.subscription.*</code> 以及 <code>invoice.paid</code> / <code>invoice.payment_failed</code>。否则订阅将无法同步。",
+    "serverState": "服务器状态：密钥 {key} · webhook {webhook} · 价格 {price} · 演示 {demo}。",
+    "server": {
+      "keyPresent": "检测到测试密钥",
+      "keyNonTest": "非测试密钥已拒绝",
+      "keyAbsent": "缺失",
+      "configured": "已配置",
+      "absent": "缺失",
+      "allowed": "已启用",
+      "disabled": "已禁用"
+    },
+    "unexpected": "付款服务器返回了意外响应。"
   }
 }

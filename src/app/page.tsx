@@ -1,13 +1,12 @@
 import Link from 'next/link';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import {
   Sparkles, Camera, ScanBarcode, Apple, MessageCircle, ShieldCheck, LockKeyhole,
   ArrowRight, Check, Leaf, Droplets, Sun, HeartPulse, FileSearch, UserRound, Database, ShieldAlert,
 } from 'lucide-react';
 import { PublicHeader, PublicFooter } from '@/components/PublicChrome';
 import { ScanPortrait, type ScanPortraitLabels } from '@/components/ScanPortrait';
-import { PLANS } from '@/lib/constants';
-import { normalizeLocale } from '@/i18n/config';
+import { PLANS, PLAN_PRICE_DISPLAY } from '@/lib/constants';
 import { LogoMark } from '@/components/Logo';
 
 type Icon = typeof UserRound;
@@ -25,7 +24,6 @@ const PRIVACY_ROW_TONES = ['badge', 'badge', 'badge badge-gold', 'badge', 'badge
 
 export default async function LandingPage() {
   const t = await getTranslations('home');
-  const locale = normalizeLocale(await getLocale());
 
   const stats = (t.raw('stats.items') as Item[]).map((s, i) => ({ ...s, icon: STAT_ICONS[i] }));
   const steps = (t.raw('method.steps') as Item[]).map((s, i) => ({ ...s, n: String(i + 1).padStart(2, '0') }));
@@ -38,18 +36,6 @@ export default async function LandingPage() {
   const faqs = t.raw('faq.items') as QA[];
   const planCopy = t.raw('pricing.plans') as Record<string, PlanCopy>;
   const scanLabels = t.raw('scan') as ScanPortraitLabels;
-
-  const formatPlanPrice = (amount: number | null): string => {
-    if (amount === null) return t('pricing.soonPrice');
-    if (amount === 0) return t('pricing.freePrice');
-    const price = new Intl.NumberFormat(locale, {
-      style: 'currency',
-      currency: 'EUR',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount);
-    return t('pricing.perMonth', { price });
-  };
 
   return (
     <div>
@@ -237,14 +223,14 @@ export default async function LandingPage() {
           <h2 style={{ fontSize: 'clamp(32px, 4.6vw, 52px)', margin: '0 0 12px' }}>{t('pricing.title')}</h2>
           <p style={{ color: 'var(--muted)', fontSize: 16 }}>{t('pricing.text')}</p>
         </div>
-        <div className="grid md:grid-cols-3 gap-5 items-stretch">
+        <div className="grid md:grid-cols-1 gap-5 items-stretch" style={{ maxWidth: 560, margin: '0 auto' }}>
           {PLANS.map((p) => {
             const copy = planCopy[p.id];
             return (
               <div key={p.id} className="card card-hover" style={{ padding: 28, position: 'relative', borderColor: p.featured ? 'var(--forest)' : 'var(--line)', borderWidth: p.featured ? 2 : 1, display: 'flex', flexDirection: 'column' }}>
                 {p.featured && <span className="badge" style={{ position: 'absolute', top: -13, insetInlineStart: 28 }}>{t('pricing.featuredBadge')}</span>}
                 <div className="eyebrow" style={{ color: p.featured ? 'var(--clay)' : 'var(--forest)' }}>{copy.name}</div>
-                <div className="font-display" style={{ fontSize: 42, margin: '10px 0 4px' }}>{formatPlanPrice(p.priceMonthly)}</div>
+                <div className="font-display" style={{ fontSize: 42, margin: '10px 0 4px' }}>{t('pricing.perMonth', { price: PLAN_PRICE_DISPLAY })}</div>
                 <p style={{ color: 'var(--muted)', fontSize: 14, minHeight: 44 }}>{copy.tagline}</p>
                 <div className="divider" />
                 <ul className="stack" style={{ gap: 9, listStyle: 'none', padding: 0, margin: '0 0 24px', flex: 1 }}>
@@ -256,7 +242,7 @@ export default async function LandingPage() {
                   ))}
                 </ul>
                 <Link href="/register" className={p.featured ? 'btn btn-primary' : 'btn btn-secondary'} style={{ width: '100%' }}>
-                  {p.id === 'free' ? t('pricing.ctaFree') : t('pricing.ctaChoose', { plan: copy.name })}
+                  {t('pricing.ctaChoose', { plan: copy.name })}
                 </Link>
               </div>
             );

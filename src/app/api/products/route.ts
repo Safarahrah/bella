@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { errorResponse, json } from '@/lib/http';
-import { requireUser } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { getProfileOrDefault, toCosmeticProfile } from '@/lib/profile';
 import type { AnalysisProfile } from '@/lib/engine/cosmetic';
 import { analyzeProduct, recordObfSyncRun, searchLocalProducts, type Product } from '@/lib/products';
@@ -47,7 +47,7 @@ function mapLocalProduct(p: Product, cp: AnalysisProfile) {
  */
 export async function GET(req: NextRequest) {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const sp = req.nextUrl.searchParams;
     const scope = (sp.get('scope') || 'local').toLowerCase();
     const q = (sp.get('q') || '').trim();

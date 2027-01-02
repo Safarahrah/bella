@@ -271,7 +271,7 @@ export interface GoogleProvisionResult {
  * Crée, relie ou retrouve le compte BELLA correspondant à l'identité Google vérifiée.
  * - Compte déjà relié par (provider, sub) : réutilisé.
  * - Compte existant avec le même e-mail vérifié : relié (connexion Google + mot de passe possibles).
- * - Sinon : nouveau compte sans mot de passe utilisable, avec abonnement Découverte.
+ * - Sinon : nouveau compte sans mot de passe utilisable, sans abonnement (accès Pro requis pour les fonctions payantes).
  */
 export async function provisionGoogleUser(identity: GoogleIdentity): Promise<GoogleProvisionResult> {
   return withTransaction(async (client) => {
@@ -320,7 +320,7 @@ export async function provisionGoogleUser(identity: GoogleIdentity): Promise<Goo
       [identity.email, GOOGLE_OAUTH_PASSWORD_SENTINEL, identity.name],
     );
     const userId = inserted.rows[0].id;
-    await client.query(`INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, 'free', 'active')`, [userId]);
+    // Aucun abonnement n'est créé à l'inscription : l'accès nécessite un abonnement BELLA Pro actif.
     await client.query(
       `INSERT INTO oauth_accounts (user_id, provider, provider_account_id, email, email_verified, name, avatar_url)
        VALUES ($1, 'google', $2, $3, true, $4, $5)`,

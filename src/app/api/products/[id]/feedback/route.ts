@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, clientIp, enforceRateLimit, errorResponse, json, readJson } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 import { productFeedbackSchema } from '@/lib/validation';
 import { getProductById } from '@/lib/products';
@@ -13,7 +14,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** GET : signalements de l'utilisateur courant pour ce produit (jamais ceux des autres). */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const { id } = await ctx.params;
     if (!UUID_RE.test(id)) throw new HttpError(400, 'Identifiant de produit invalide.');
     const rows = await query(
@@ -31,7 +32,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const { id } = await ctx.params;
     if (!UUID_RE.test(id)) throw new HttpError(400, 'Identifiant de produit invalide.');
     enforceRateLimit(`product-feedback:${user.id}`, 20, 60 * 60 * 1000);

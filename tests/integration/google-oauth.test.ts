@@ -194,7 +194,7 @@ googleDescribe('Google OAuth 2.0 — création de compte, session et déconnexio
     expectSuccessRedirect(res, '/profile?bienvenue=1');
     expect(client.cookie).toMatch(/^bella_session=[A-Za-z0-9_-]{20,}$/);
 
-    // Base : utilisateur sans mot de passe utilisable, e-mail vérifié, abonnement Découverte, liaison Google.
+    // Base : utilisateur sans mot de passe utilisable, e-mail vérifié, aucun abonnement Pro créé, liaison Google.
     const users = await dbQuery<{ id: string; password_hash: string; email_verified: boolean; terms_accepted_at: string | null; last_login_at: string | null; name: string }>(
       'SELECT id, password_hash, email_verified, terms_accepted_at, last_login_at, name FROM users WHERE lower(email) = lower($1)',
       [id.email],
@@ -215,7 +215,7 @@ googleDescribe('Google OAuth 2.0 — création de compte, session et déconnexio
       { provider: 'google', provider_account_id: id.sub, email: id.email, email_verified: true, avatar_url: 'https://lh3.googleusercontent.com/a/test-avatar' },
     ]);
     const subs = await dbQuery<{ plan: string; status: string }>('SELECT plan, status FROM subscriptions WHERE user_id = $1', [user.id]);
-    expect(subs).toEqual([{ plan: 'free', status: 'active' }]);
+    expect(subs).toEqual([]);
 
     // Journal d'audit : inscription tracée avec le fournisseur, sans jeton ni secret.
     const audits = await dbQuery<{ action: string; metadata: Record<string, unknown> }>('SELECT action, metadata FROM audit_logs WHERE actor_user_id = $1 ORDER BY id', [user.id]);
@@ -236,15 +236,20 @@ googleDescribe('Google OAuth 2.0 — création de compte, session et déconnexio
     expect(me.data.user.email).toBe(id.email);
     expect(me.data.user.hasPassword).toBe(false);
     expect(me.data.user.oauthProviders).toEqual(['google']);
-    expect(me.data.user.planLabel).toBe('Découverte');
+    expect(me.data.user.planLabel).toBe('Sans abonnement');
     expect(JSON.stringify(me.data)).not.toContain('password_hash');
 
-    // Pages privées accessibles avec session ; pages publiques accessibles sans session.
+    // Compte sans abonnement Pro : les pages payantes redirigent vers la facturation ; réglages et profil restent accessibles.
     const dash = await client.get('/dashboard');
-    expect(dash.status).toBe(200);
-    expect(dash.headers.get('content-type') || '').toContain('text/html');
+    expect(dash.status).toBeGreaterThanOrEqual(300);
+    expect(dash.status).toBeLessThan(400);
+    expect(dash.headers.get('location') || '').toContain('/billing?required=1');
     const settings = await client.get('/settings');
     expect(settings.status).toBe(200);
+    const profilePage = await client.get('/profile');
+    expect(profilePage.status).toBe(200);
+    const billingPage = await client.get('/billing');
+    expect(billingPage.status).toBe(200);
     const anon = freshClient();
     expect((await anon.get('/login')).status).toBe(200);
     expect((await anon.get('/register')).status).toBe(200);

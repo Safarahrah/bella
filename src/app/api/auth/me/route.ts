@@ -12,7 +12,7 @@ export async function GET() {
     if (!user) return json({ user: null });
     const [profile, usage, unread, sub, passwordRow, oauthRows] = await Promise.all([
       getProfile(user.id),
-      getUsageSummary(user.id, user.plan),
+      getUsageSummary(user.id),
       queryOne<{ n: string }>('SELECT count(*)::text AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL', [user.id]),
       queryOne<{ status: string; current_period_end: string | null; cancel_at_period_end: boolean }>(
         'SELECT status, current_period_end, cancel_at_period_end FROM subscriptions WHERE user_id = $1',
@@ -25,6 +25,7 @@ export async function GET() {
       user: {
         ...user,
         planLabel: planLabel(user.plan),
+        hasPro: user.plan === 'pro',
         hasPassword: !!passwordRow && passwordRow.password_hash !== GOOGLE_OAUTH_PASSWORD_SENTINEL,
         oauthProviders: oauthRows.map((r) => r.provider),
       },

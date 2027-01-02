@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
          VALUES ($1,$2,$3,'user',now()) RETURNING id, email, name, role, created_at`,
         [body.email, hash, body.name],
       );
-      await c.query(`INSERT INTO subscriptions (user_id, plan, status) VALUES ($1,'free','active')`, [u.rows[0].id]);
+      // Aucun abonnement n'est créé à l'inscription : l'accès aux fonctions nécessite un abonnement BELLA Pro actif.
       return u.rows[0];
     });
     await createSession(user.id, { ip, userAgent: req.headers.get('user-agent') || undefined });

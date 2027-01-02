@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { registerTestUser, registerUserWithProfile } from '../helpers/client';
+import { registerProUser, registerTestUser, registerUserWithProfile } from '../helpers/client';
 import { dbQuery } from '../helpers/db';
 
 afterAll(async () => {
@@ -44,7 +44,7 @@ beforeAll(async () => {
 
 describe('assistant IA : consentement, persistance et fournisseur réel', () => {
   it('exige un profil complete et le consentement IA explicite (contrôle serveur)', async () => {
-    const sansProfil = await registerTestUser('ai-noprofile');
+    const sansProfil = await registerProUser('ai-noprofile');
     const r1 = await sansProfil.client.post('/api/assistant/messages', { content: 'Bonjour, une question sur ma routine.' });
     expect(r1.status).toBe(400);
     expect(r1.data.error).toMatch(/Complétez votre profil/i);

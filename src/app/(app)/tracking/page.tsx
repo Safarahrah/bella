@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  CalendarHeart, LineChart as LineIcon, Bell, Lock, Trash2, Pencil, Save, TrendingUp, TrendingDown, Minus, Info, ScrollText, Sparkles,
+  CalendarHeart, LineChart as LineIcon, Bell, Trash2, Pencil, Save, TrendingUp, TrendingDown, Minus, Info, ScrollText, Sparkles,
 } from 'lucide-react';
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
 } from 'recharts';
 import { api, errMsg, formatDateFR, todayISO, cx } from '@/lib/client';
 import { Alert, Disclaimer, LoadingBlock, PageHeader, Spinner } from '@/components/ui';
-import { JOURNAL_SYMPTOMS, PLAN_LIMITS, whatForPlan } from '@/lib/constants';
+import { JOURNAL_SYMPTOMS } from '@/lib/constants';
 
 interface JournalEntry {
   id: string;
@@ -84,7 +84,6 @@ export default function TrackingPage() {
   const [notice, setNotice] = useState('');
   const [entries, setEntries] = useState<JournalEntry[]>([]);
   const [scans, setScans] = useState<FaceScan[]>([]);
-  const [plan, setPlan] = useState<string>('free');
   const [reminders, setReminders] = useState<Record<string, { timeOfDay: string; daysOfWeek: number[]; enabled: boolean }>>({});
   const [remSaving, setRemSaving] = useState<string>('');
   const [remSaved, setRemSaved] = useState<string>('');
@@ -102,15 +101,13 @@ export default function TrackingPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [j, f, me, r] = await Promise.all([
+      const [j, f, r] = await Promise.all([
         api<{ entries: JournalEntry[] }>('/api/journal?limit=90'),
         api<{ scans: FaceScan[] }>('/api/scan/face'),
-        api<{ user: { plan: string } | null }>('/api/auth/me'),
         api<{ reminders: Reminder[] }>('/api/reminders'),
       ]);
       setEntries(j.entries || []);
       setScans(f.scans || []);
-      setPlan(me.user?.plan || 'free');
       const map: Record<string, { timeOfDay: string; daysOfWeek: number[]; enabled: boolean }> = {};
       for (const m of REMINDER_META) map[m.kind] = { timeOfDay: m.defaultTime, daysOfWeek: m.defaultDays, enabled: false };
       for (const rem of r.reminders || []) map[rem.kind] = { timeOfDay: rem.time_of_day, daysOfWeek: rem.days_of_week, enabled: rem.enabled };
@@ -208,10 +205,6 @@ export default function TrackingPage() {
     setReminders((prev) => ({ ...prev, [kind]: { ...prev[kind], ...patch } }));
     setRemSaved('');
   }
-
-  const limits = PLAN_LIMITS[whatForPlan(plan)];
-  const chartsAllowed = limits.progressCharts;
-  const compareAllowed = limits.historyCompare;
 
   const journalChart = useMemo(
     () => [...entries].sort((a, b) => a.entry_date.localeCompare(b.entry_date)).slice(-30).map((e) => ({
@@ -377,7 +370,6 @@ export default function TrackingPage() {
             <h2 style={{ fontSize: 27, margin: 0, display: 'flex', gap: 8, alignItems: 'center' }}><LineIcon size={23} color="var(--forest)" /> Tendances</h2>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: '4px 0 0' }}>Graphiques interactifs sur vos données réelles.</p>
           </div>
-          {!chartsAllowed && <span className="badge badge-gold"><Lock size={12} /> Inclus dans les plans Plus et Pro</span>}
         </div>
 
         <div className="grid lg:grid-cols-2 gap-5">
@@ -386,19 +378,6 @@ export default function TrackingPage() {
             <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 10px' }}>Confort, hydratation et stress (1 à 5).</p>
             {entries.length === 0 ? (
               <p style={{ fontSize: 13.5, color: 'var(--muted)' }}>Enregistrez une première entrée de journal pour voir apparaître la courbe.</p>
-            ) : !chartsAllowed ? (
-              <>
-                <div style={{ filter: 'blur(5px)', opacity: .55, pointerEvents: 'none', userSelect: 'none' }} aria-hidden="true">
-                  {[62, 70, 66, 78, 74, 82, 80, 86].map((h, i) => <div key={i} style={{ display: 'inline-block', width: '11%', marginRight: '1.5%', height: h * 1.7, background: 'linear-gradient(180deg, var(--forest-2), var(--mint))', borderRadius: '8px 8px 2px 2px', verticalAlign: 'bottom' }} />)}
-                </div>
-                <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: 'rgba(255,253,249,.55)', padding: 20, textAlign: 'center' }}>
-                  <div>
-                    <Lock size={26} color="#8a6417" />
-                    <div style={{ fontWeight: 800, margin: '8px 0 6px' }}>Graphiques avancés — plans Plus et Pro</div>
-                    <Link href="/billing" className="btn btn-primary btn-sm">Voir les plans</Link>
-                  </div>
-                </div>
-              </>
             ) : (
               <div style={{ width: '100%', height: 260 }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -422,19 +401,6 @@ export default function TrackingPage() {
             <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 10px' }}>Indice global et trois indicateurs clés, dans l’ordre chronologique.</p>
             {scans.length === 0 ? (
               <p style={{ fontSize: 13.5, color: 'var(--muted)' }}>Aucun scan visage enregistré. <Link href="/scan/face" style={{ color: 'var(--forest)', fontWeight: 700 }}>Faire un premier scan</Link></p>
-            ) : !chartsAllowed ? (
-              <>
-                <div style={{ filter: 'blur(5px)', opacity: .55, pointerEvents: 'none', userSelect: 'none', height: 200, display: 'flex', alignItems: 'flex-end', gap: 8 }} aria-hidden="true">
-                  {[54, 66, 61, 72, 68, 78].map((h, i) => <div key={i} style={{ flex: 1, height: h * 2.4, background: 'linear-gradient(180deg, var(--clay), var(--clay-soft))', borderRadius: '8px 8px 2px 2px' }} />)}
-                </div>
-                <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: 'rgba(255,253,249,.55)', padding: 20, textAlign: 'center' }}>
-                  <div>
-                    <Lock size={26} color="#8a6417" />
-                    <div style={{ fontWeight: 800, margin: '8px 0 6px' }}>Graphiques avancés — plans Plus et Pro</div>
-                    <Link href="/billing" className="btn btn-primary btn-sm">Voir les plans</Link>
-                  </div>
-                </div>
-              </>
             ) : (
               <div style={{ width: '100%', height: 260 }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -464,14 +430,8 @@ export default function TrackingPage() {
               <h3 style={{ fontSize: 21, margin: 0, display: 'flex', gap: 8, alignItems: 'center' }}><TrendingUp size={19} color="var(--forest)" /> Comparaison des deux derniers scans</h3>
               <p style={{ fontSize: 13, color: 'var(--muted)', margin: '3px 0 0' }}>Écart entre votre dernier scan et le précédent, indicateur par indicateur.</p>
             </div>
-            {!compareAllowed && <span className="badge badge-gold"><Lock size={12} /> Plan Plus / Pro</span>}
           </div>
-          {!compareAllowed ? (
-            <div style={{ background: 'var(--bg)', borderRadius: 16, padding: 18, textAlign: 'center' }}>
-              <p style={{ fontSize: 14, color: 'var(--muted)', margin: '0 0 10px' }}>La comparaison avant/après entre scans est incluse dans les plans Plus et Pro. Vos scans restent bien sûr conservés.</p>
-              <Link href="/billing" className="btn btn-primary btn-sm">Découvrir les plans</Link>
-            </div>
-          ) : !comparison ? (
+          {!comparison ? (
             <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: 0 }}>Il faut au moins deux scans enregistrés pour comparer. Réalisez un scan par mois, dans des conditions similaires.</p>
           ) : (
             <>

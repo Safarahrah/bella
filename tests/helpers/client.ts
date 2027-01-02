@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { resolveTestBaseUrl } from './server';
-import { TEST_EMAIL_DOMAIN, TEST_PRODUCT_PREFIX } from './db';
+import { dbQuery, TEST_EMAIL_DOMAIN, TEST_PRODUCT_PREFIX } from './db';
 
 export interface ApiResponse<T = any> {
   status: number;
@@ -141,6 +141,27 @@ export async function registerTestUser(prefix: string, name = 'Test Integration'
   return { client, email, password: TEST_PASSWORD, user: res.data.user };
 }
 
+/** Active un abonnement BELLA Pro actif en base pour un utilisateur de test (aucun paiement réel). */
+export async function activatePro(userId: string): Promise<void> {
+  await dbQuery(
+    `INSERT INTO subscriptions (user_id, plan, status, current_period_end) VALUES ($1, 'pro', 'active', now() + interval '30 days')
+     ON CONFLICT (user_id) DO UPDATE SET plan = 'pro', status = 'active', current_period_end = now() + interval '30 days', updated_at = now()`,
+    [userId],
+  );
+}
+
+/** Crée un utilisateur de test sans abonnement Pro actif (plan effectif « free »). */
+export async function registerFreeUser(prefix: string, name = 'Test Integration'): Promise<TestUser> {
+  return registerTestUser(prefix, name);
+}
+
+/** Crée un utilisateur de test avec un abonnement BELLA Pro actif. */
+export async function registerProUser(prefix: string, name = 'Test Integration'): Promise<TestUser> {
+  const u = await registerTestUser(prefix, name);
+  await activatePro(u.user.id);
+  return { ...u, user: { ...u.user, plan: 'pro' } };
+}
+
 export function profilePayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     skinType: 'combination',
@@ -162,9 +183,13 @@ export function profilePayload(overrides: Record<string, unknown> = {}): Record<
   };
 }
 
-/** Crée un utilisateur de test avec profil complet et consentements accordés. */
-export async function registerUserWithProfile(prefix: string, overrides: Record<string, unknown> = {}): Promise<TestUser & { profile: any }> {
-  const u = await registerTestUser(prefix);
+/** Crée un utilisateur de test avec profil complet, consentements accordés et abonnement BELLA Pro actif (par défaut). */
+export async function registerUserWithProfile(
+  prefix: string,
+  overrides: Record<string, unknown> = {},
+  opts: { pro?: boolean } = {},
+): Promise<TestUser & { profile: any }> {
+  const u = opts.pro === false ? await registerFreeUser(prefix) : await registerProUser(prefix);
   const res = await u.client.put('/api/profile', profilePayload(overrides));
   if (res.status !== 200) throw new Error(`Mise à jour du profil impossible (${res.status}) : ${res.text.slice(0, 400)}`);
   return { ...u, profile: res.data.profile };

@@ -1,13 +1,13 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, errorResponse, json, readJson } from '@/lib/http';
-import { requireUser } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 import { routineLogSchema } from '@/lib/validation';
 
 export async function POST(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const body = routineLogSchema.parse(await readJson(req));
     const today = new Date();
     const maxDate = new Date(today.getTime() + 86400 * 1000).toISOString().slice(0, 10);

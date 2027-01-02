@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, clientIp, errorResponse, json } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { queryOne, withTransaction } from '@/lib/db';
 import { deleteUploadFile } from '@/lib/crypto';
 import { audit } from '@/lib/audit';
@@ -8,7 +9,7 @@ import { audit } from '@/lib/audit';
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const { id } = await ctx.params;
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new HttpError(400, 'Identifiant invalide.');
     const scan = await queryOne<{ id: string; image_file_id: string; thumb_file_id: string | null }>(

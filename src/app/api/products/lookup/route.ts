@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, clientIp, enforceRateLimit, errorResponse, json, readJson } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { productLookupSchema } from '@/lib/validation';
 import { importObfProduct, lookupCosmeticBarcodeOutcome, recordObfSyncRun } from '@/lib/products';
 import { audit } from '@/lib/audit';
@@ -16,7 +17,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     enforceRateLimit(`product-lookup:${user.id}`, 30, 5 * 60 * 1000);
     const body = productLookupSchema.parse(await readJson(req));
     const code = (body.barcode || body.code) as string;

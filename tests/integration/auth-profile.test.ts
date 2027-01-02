@@ -5,6 +5,9 @@ import {
   TEST_PASSWORD,
   nextTestIp,
   profilePayload,
+  activatePro,
+  registerFreeUser,
+  registerProUser,
   registerTestUser,
   registerUserWithProfile,
   uniqueTestEmail,
@@ -105,7 +108,7 @@ describe('contrôle d’accès non authentifié', () => {
       ['/api/journal', { entryDate: '2026-01-01', symptoms: [], notes: '' }],
       ['/api/assistant/messages', { content: 'Bonjour' }],
       ['/api/assistant/conversations', { title: 'Test' }],
-      ['/api/billing/checkout', { plan: 'plus' }],
+      ['/api/billing/checkout', { plan: 'pro' }],
       ['/api/billing/portal', {}],
     ];
     for (const [path, body] of postPaths) {
@@ -164,12 +167,15 @@ describe('inscription, session, connexion et déconnexion', () => {
     expect(me.status).toBe(200);
     expect(me.data.user.email).toBe(email);
     expect(me.data.user.role).toBe('user');
-    expect(me.data.user.planLabel).toBe('Découverte');
+    expect(me.data.user.planLabel).toBe('Sans abonnement');
     expect(me.data.profileComplete).toBe(false);
     expect(me.data.profile).toBeNull();
-    expect(me.data.usage.face_scan).toEqual({ used: 0, limit: 1 });
-    expect(me.data.usage.cosmetic_scan).toEqual({ used: 0, limit: 3 });
-    expect(me.data.usage.assistant_message).toEqual({ used: 0, limit: 5 });
+    expect(me.data.usage.face_scan).toEqual({ used: 0, limit: 60 });
+    expect(me.data.usage.cosmetic_scan).toEqual({ used: 0, limit: 500 });
+    expect(me.data.usage.food_scan).toEqual({ used: 0, limit: 500 });
+    expect(me.data.usage.assistant_message).toEqual({ used: 0, limit: 300 });
+    // Aucune ligne d'abonnement n'est créée à l'inscription.
+    expect(await dbQuery('SELECT 1 FROM subscriptions WHERE user_id = $1', [ok.data.user.id])).toHaveLength(0);
 
     // Doublon d'e-mail (insensible à la casse) refusé.
     const dup = await new TestClient(BASE).post('/api/auth/register', {
@@ -253,7 +259,7 @@ describe('inscription, session, connexion et déconnexion', () => {
 
 describe('profil de peau, consentements et historique', () => {
   it('enregistre le profil, normalise les listes et préserve les consentements omis', async () => {
-    const u = await registerTestUser('profile');
+    const u = await registerProUser('profile');
     const put1 = await u.client.put(
       '/api/profile',
       profilePayload({
@@ -313,7 +319,7 @@ describe('profil de peau, consentements et historique', () => {
   });
 
   it('routine : génération selon le profil, invalidation après modification, alerte grossesse', async () => {
-    const u = await registerTestUser('routine');
+    const u = await registerProUser('routine');
     // Sans profil : génération refusée.
     const noProfile = await u.client.post('/api/routine', {});
     expect(noProfile.status).toBe(400);
@@ -396,12 +402,61 @@ describe('profil de peau, consentements et historique', () => {
   });
 
   it('profil mis à jour : l’historique reste borné aux données de l’utilisateur', async () => {
-    const a = await registerTestUser('hist-a');
-    const b = await registerTestUser('hist-b');
+    const a = await registerProUser('hist-a');
+    const b = await registerProUser('hist-b');
     await a.client.put('/api/profile', profilePayload({ skinType: 'dry' }));
     await a.client.put('/api/profile', profilePayload({ skinType: 'normal' }));
     const histB = await b.client.get('/api/profile/history');
     expect(histB.status).toBe(200);
     expect(histB.data.history.length).toBe(0);
+  });
+});
+
+describe('offre unique BELLA Pro : contrôle d’accès serveur', () => {
+  it('un compte sans abonnement Pro accède au profil, aux réglages et à la facturation, mais pas aux fonctions payantes (402) ni aux pages Pro', async () => {
+    const free = await registerFreeUser('paywall');
+    // Accessible à tout compte connecté.
+    expect((await free.client.get('/api/profile')).status).toBe(200);
+    expect((await free.client.get('/api/auth/me')).data.user.plan).toBe('free');
+    expect((await free.client.get('/api/auth/me')).data.user.planLabel).toBe('Sans abonnement');
+    expect((await free.client.get('/api/billing/status')).status).toBe(200);
+    expect((await free.client.get('/api/account')).status).toBe(200);
+    expect((await free.client.get('/api/notifications')).status).toBe(200);
+
+    // Fonctions payantes : 402 avec message clair.
+    for (const path of [
+      '/api/dashboard', '/api/routine', '/api/journal', '/api/reminders', '/api/products',
+      '/api/recommendations', '/api/scan/face', '/api/scan/cosmetic', '/api/scan/food',
+      '/api/assistant/conversations', '/api/profile/history',
+    ]) {
+      const res = await free.client.get(path);
+      expect(res.status, `GET ${path}`).toBe(402);
+      expect(res.data.error).toMatch(/BELLA Pro/i);
+    }
+    expect((await free.client.post('/api/routine', {})).status).toBe(402);
+    expect((await free.client.post('/api/journal', { entryDate: '2026-01-01', symptoms: [], notes: '' })).status).toBe(402);
+    expect((await free.client.put('/api/reminders', { kind: 'am_routine', timeOfDay: '08:00', daysOfWeek: [1], enabled: true })).status).toBe(402);
+    expect((await free.client.post('/api/assistant/messages', { content: 'Bonjour' })).status).toBe(402);
+    expect((await free.client.post('/api/scan/cosmetic', { inciText: 'Aqua, Glycerin' })).status).toBe(402);
+
+    // Pages Pro : redirection serveur vers /billing?required=1.
+    for (const path of ['/dashboard', '/routine', '/tracking', '/assistant', '/scan/face', '/scan/cosmetic', '/scan/food', '/catalog']) {
+      const res = await free.client.get(path);
+      expect([302, 303, 307, 308], `page ${path}`).toContain(res.status);
+      expect(res.headers.get('location') || '', `page ${path}`).toContain('/billing?required=1');
+    }
+    // Facturation et profil restent accessibles.
+    expect((await free.client.get('/billing')).status).toBe(200);
+    expect((await free.client.get('/profile')).status).toBe(200);
+
+    // Une fois BELLA Pro actif, les fonctions payantes répondent normalement.
+    await activatePro(free.user.id);
+    expect((await free.client.get('/api/dashboard')).status).toBe(200);
+    expect((await free.client.get('/api/products')).status).toBe(200);
+    const hist = await free.client.get('/api/profile/history');
+    expect(hist.status).toBe(200);
+    expect(hist.data.locked).toBe(false);
+    const dashPage = await free.client.get('/dashboard');
+    expect(dashPage.status).toBe(200);
   });
 });

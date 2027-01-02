@@ -2,7 +2,8 @@ import { NextRequest } from 'next/server';
 import crypto from 'node:crypto';
 import sharp from 'sharp';
 import { assertSameOrigin, clientIp, enforceRateLimit, errorResponse, json, readJson } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne, withTransaction } from '@/lib/db';
 import { faceScanSchema } from '@/lib/validation';
 import { checkQuota } from '@/lib/usage';
@@ -26,7 +27,7 @@ function decodeDataUrl(dataUrl: string): { mime: string; buf: Buffer } {
 
 export async function GET(_req: NextRequest) {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     // Une seule photo de visage par compte (contrainte unique sur user_id) : le tableau `scans`
     // est conservé pour compatibilité avec les clients existants (0 ou 1 élément).
     const scans = await query(
@@ -49,7 +50,7 @@ export async function GET(_req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const ip = clientIp(req);
     enforceRateLimit(`face:${user.id}`, 10, 10 * 60 * 1000);
     const body = faceScanSchema.parse(await readJson(req, 12_000_000));
@@ -77,11 +78,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Remplacement : un compte ne conserve qu'une seule photo de visage. Remplacer son scan
-    // existant ne consomme pas un nouveau quota (sinon un compte Découverte devrait attendre 30
-    // jours pour corriger sa photo) ; seul le premier enregistrement est décompté.
+    // existant ne consomme pas un nouveau quota (sinon un abonné devrait attendre 30 jours pour
+    // corriger sa photo) ; seul le premier enregistrement est décompté.
     const existing = await queryOne<{ id: string }>('SELECT id FROM face_scans WHERE user_id = $1', [user.id]);
     const isReplacement = !!existing;
-    if (!isReplacement) await checkQuota(user.id, user.plan, 'face_scan');
+    if (!isReplacement) await checkQuota(user.id, 'face_scan');
 
     const main = decodeDataUrl(body.imageData);
     let normalized: Buffer;

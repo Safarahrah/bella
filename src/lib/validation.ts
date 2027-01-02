@@ -134,7 +134,7 @@ export const routineLogSchema = z.object({
 });
 
 export const checkoutSchema = z.object({
-  plan: z.enum(['plus', 'pro']),
+  plan: z.literal('pro'),
 });
 
 export const adminUserPatchSchema = z.object({

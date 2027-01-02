@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, errorResponse, json, readJson } from '@/lib/http';
-import { requireUser } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 import { journalSchema } from '@/lib/validation';
 
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const limit = Math.min(180, Math.max(1, Number(req.nextUrl.searchParams.get('limit') || 60)));
     const entries = await query(
       `SELECT id, entry_date, skin_feel, hydration, stress, sleep_hours, symptoms, notes, created_at, updated_at
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const body = journalSchema.parse(await readJson(req));
     const today = new Date().toISOString().slice(0, 10);
     const minDate = new Date(Date.now() - 365 * 86400 * 1000).toISOString().slice(0, 10);
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const id = req.nextUrl.searchParams.get('id') || '';
     if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'Identifiant invalide.' }, { status: 400 });
     await query('DELETE FROM journal_entries WHERE id = $1 AND user_id = $2', [id, user.id]);

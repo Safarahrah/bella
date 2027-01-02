@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { assertSameOrigin, errorResponse, json, readJson } from '@/lib/http';
-import { requireUser } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,7 @@ const reminderSchema = z.object({
 
 export async function GET() {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const reminders = await query('SELECT id, kind, time_of_day, days_of_week, enabled, created_at FROM reminders WHERE user_id = $1 ORDER BY kind', [user.id]);
     return json({ reminders });
   } catch (e) {
@@ -26,7 +26,7 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const body = reminderSchema.parse(await readJson(req));
     const existing = await queryOne<{ id: string }>('SELECT id FROM reminders WHERE user_id = $1 AND kind = $2', [user.id, body.kind]);
     let row;

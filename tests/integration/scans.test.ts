@@ -7,6 +7,7 @@ import {
   facePayload,
   indicator,
   makeJpegDataUrl,
+  registerProUser,
   registerTestUser,
   registerUserWithProfile,
   uniqueProductName,
@@ -107,8 +108,13 @@ describe('scan cosmétique (INCI + code-barres)', () => {
     expect(s3.analysis.engineVersion).toBe('cosmetic-rules-v1');
     expect(scan3.data.notice).toMatch(/catalogue local/i);
 
-    // 4) Quota du plan Découverte : 3 scans cosmétiques par jour → le 4e est refusé (429).
-    const scan4 = await owner.client.post('/api/scan/cosmetic', { inciText: 'Aqua, Glycerin, Panthenol, Allantoin, Squalane' });
+    // 4) Quota BELLA Pro : 500 scans cosmétiques par jour → une fois le quota consommé, refus (429).
+    const quotaCosm = await registerUserWithProfile('cosm-quota');
+    await dbQuery(
+      `INSERT INTO usage_events (user_id, kind) SELECT $1, 'cosmetic_scan' FROM generate_series(1, 500)`,
+      [quotaCosm.user.id],
+    );
+    const scan4 = await quotaCosm.client.post('/api/scan/cosmetic', { inciText: 'Aqua, Glycerin, Panthenol, Allantoin, Squalane' });
     expect(scan4.status).toBe(429);
     expect(scan4.data.error).toMatch(/Quota atteint/i);
 
@@ -363,7 +369,7 @@ describe('scan visage (upload chiffré, consentement, propriété, quota)', () =
     expect(scans.data.scans.length).toBe(0);
 
     // Sans profil du tout : également refusé.
-    const noProfile = await registerTestUser('face-noprofile');
+    const noProfile = await registerProUser('face-noprofile');
     const res2 = await noProfile.client.post('/api/scan/face', facePayload(dataUrl));
     expect(res2.status).toBe(403);
   });
@@ -546,14 +552,17 @@ describe('scan visage (upload chiffré, consentement, propriété, quota)', () =
     await expect(
       dbQuery('INSERT INTO face_scans (user_id, image_file_id, overall_index) VALUES ($1, $2, 50)', [owner.user.id, scan2.image_file_id]),
     ).rejects.toThrow(/unique|duplicate|dupliqu/i);
-    // Remplacer ne consomme pas un second quota : le plan Découverte reste à 1/1.
+    // Remplacer ne consomme pas un second quota : le plan BELLA Pro reste à 1/60.
     const me = await owner.client.get('/api/auth/me');
-    expect(me.data.usage.face_scan).toEqual({ used: 1, limit: 1 });
+    expect(me.data.usage.face_scan).toEqual({ used: 1, limit: 60 });
     expect(me.data.usage.cosmetic_scan.used).toBe(0);
 
-    // ---- Quota plan Découverte : premier enregistrement refusé quand le quota est déjà consommé ----
+    // ---- Quota BELLA Pro (60 scans visage / 30 jours glissants) : refusé quand le quota est déjà consommé ----
     const quotaUser = await registerUserWithProfile('face-quota');
-    await dbQuery(`INSERT INTO usage_events (user_id, kind) VALUES ($1, 'face_scan')`, [quotaUser.user.id]);
+    await dbQuery(
+      `INSERT INTO usage_events (user_id, kind) SELECT $1, 'face_scan' FROM generate_series(1, 60)`,
+      [quotaUser.user.id],
+    );
     const blocked = await quotaUser.client.post('/api/scan/face', facePayload(withExif.dataUrl));
     expect(blocked.status).toBe(429);
     expect(blocked.data.error).toMatch(/Quota atteint/i);

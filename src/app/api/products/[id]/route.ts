@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { errorResponse, json } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { getProfileOrDefault, toCosmeticProfile, getProfile } from '@/lib/profile';
 import { analyzeProduct, getProductById } from '@/lib/products';
 import { missingProductFields, OBF_LICENSE_NOTE } from '@/lib/obf';
@@ -15,7 +16,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Fiche produit détaillée : INCI, analyse de compatibilité indicative avec le profil, provenance, données manquantes. */
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const { id } = await ctx.params;
     if (!UUID_RE.test(id)) throw new HttpError(400, 'Identifiant de produit invalide.');
     const product = await getProductById(id);

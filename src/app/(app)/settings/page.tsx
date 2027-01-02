@@ -29,7 +29,6 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [me, setMe] = useState<MeData | null>(null);
   const [history, setHistory] = useState<HistoryRow[]>([]);
-  const [historyLocked, setHistoryLocked] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [exporting, setExporting] = useState(false);
@@ -43,7 +42,7 @@ export default function SettingsPage() {
   useEffect(() => {
     Promise.all([
       api<MeData>('/api/auth/me').then((d) => setMe(d)),
-      api<{ history: HistoryRow[]; locked: boolean }>('/api/profile/history').then((d) => { setHistory(d.history || []); setHistoryLocked(!!d.locked); }).catch(() => undefined),
+      api<{ history: HistoryRow[] }>('/api/profile/history').then((d) => { setHistory(d.history || []); }).catch(() => undefined),
     ]).catch((e) => setError(errMsg(e))).finally(() => setLoading(false));
   }, []);
 
@@ -119,7 +118,7 @@ export default function SettingsPage() {
                 { k: 'Adresse e-mail', v: user.email },
                 { k: 'Méthode de connexion', v: loginMethod },
                 { k: 'Rôle', v: user.role === 'admin' ? 'Administrateur' : 'Membre' },
-                { k: 'Plan', v: `${user.planLabel}${me.subscription ? ` · ${me.subscription.status === 'active' ? 'actif' : me.subscription.status}` : ''}` },
+                { k: 'Plan', v: user.plan === 'pro' && me.subscription?.status === 'active' ? `Plan ${user.planLabel} · actif` : user.planLabel },
                 { k: 'Membre depuis', v: formatDateFR(user.created_at) },
               ].map((row) => (
                 <div key={row.k} className="row-between" style={{ gap: 10, paddingBottom: 9, borderBottom: '1px solid #f0ebe1' }}>
@@ -159,9 +158,7 @@ export default function SettingsPage() {
           <section className="card">
             <h2 style={{ fontSize: 23, margin: '0 0 6px', display: 'flex', gap: 8, alignItems: 'center' }}><History size={20} color="var(--forest)" /> Historique de mon profil</h2>
             <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: '0 0 12px' }}>Une copie de votre profil est conservée à chaque modification, pour comprendre l’évolution de vos objectifs.</p>
-            {historyLocked ? (
-              <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: 0 }}>Historique réservé aux plans payants.</p>
-            ) : history.length === 0 ? (
+            {history.length === 0 ? (
               <p style={{ fontSize: 13.5, color: 'var(--muted)', margin: 0 }}>Aucune version antérieure : votre profil n’a pas encore été modifié.</p>
             ) : (
               <div className="stack" style={{ gap: 8, maxHeight: 280, overflowY: 'auto' }}>

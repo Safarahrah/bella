@@ -1,19 +1,19 @@
 import { errorResponse, json } from '@/lib/http';
-import { requireUser } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 import { getProfile } from '@/lib/profile';
 import { getUsageSummary } from '@/lib/usage';
-import { PLAN_LIMITS, whatForPlan } from '@/lib/constants';
+import { PLAN_LIMITS } from '@/lib/constants';
 import { planLabel } from '@/lib/stripe';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const [profile, usage, routine, logsToday, latestFace, recentCosmetic, recentFood, journal, unread, sub, notifications] = await Promise.all([
       getProfile(user.id),
-      getUsageSummary(user.id, user.plan),
+      getUsageSummary(user.id),
       queryOne<{ id: string; name: string; am_steps: unknown[]; pm_steps: unknown[]; created_at: string }>(
         'SELECT id, name, am_steps, pm_steps, created_at FROM routines WHERE user_id = $1 AND active = true ORDER BY created_at DESC LIMIT 1',
         [user.id],
@@ -36,11 +36,10 @@ export async function GET() {
       ),
       query('SELECT id, type, title, body, link, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 5', [user.id]),
     ]);
-    const plan = whatForPlan(user.plan);
     return json({
       user: { id: user.id, name: user.name, email: user.email, plan: user.plan, planLabel: planLabel(user.plan), role: user.role },
       profile,
-      planLimits: PLAN_LIMITS[plan],
+      planLimits: PLAN_LIMITS.pro,
       usage,
       routine,
       logsToday,

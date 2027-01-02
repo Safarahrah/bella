@@ -3,11 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { api, errMsg } from '@/lib/client';
 import { Alert, Spinner } from '@/components/ui';
 import { GoogleAuthButton } from '@/components/GoogleAuthButton';
 
 export default function RegisterPage() {
+  const t = useTranslations('register');
   const router = useRouter();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -21,7 +23,7 @@ export default function RegisterPage() {
     e.preventDefault();
     setError('');
     if (!acceptTerms || !acceptPrivacy) {
-      setError('Vous devez accepter les conditions d’utilisation et la politique de confidentialité.');
+      setError(t('errorAccept'));
       return;
     }
     setLoading(true);
@@ -30,7 +32,7 @@ export default function RegisterPage() {
         method: 'POST',
         body: JSON.stringify({ name, email, password, acceptTerms: true, acceptPrivacy: true }),
       });
-      router.push('/profile?bienvenue=1');
+      router.push('/billing?welcome=1');
       router.refresh();
     } catch (err) {
       setError(errMsg(err));
@@ -38,49 +40,62 @@ export default function RegisterPage() {
     }
   }
 
+  const linkStyle = { color: 'var(--forest)', textDecoration: 'underline' };
+
   return (
     <div>
-      <div className="eyebrow" style={{ marginBottom: 10 }}>Bienvenue</div>
-      <h1 style={{ fontSize: 40, margin: '0 0 8px' }}>Créer votre espace</h1>
-      <p style={{ color: 'var(--muted)', fontSize: 15, marginBottom: 22 }}>Gratuit, sans carte bancaire. Vous pourrez compléter votre profil de peau juste après.</p>
+      <div className="eyebrow" style={{ marginBottom: 10 }}>{t('eyebrow')}</div>
+      <h1 style={{ fontSize: 40, margin: '0 0 8px' }}>{t('title')}</h1>
+      <p style={{ color: 'var(--muted)', fontSize: 15, marginBottom: 22 }}>{t('subtitle')}</p>
       {error && <div style={{ marginBottom: 16 }}><Alert kind="danger">{error}</Alert></div>}
       <GoogleAuthButton />
       <p className="hint" style={{ margin: '8px 0 0', fontSize: 12, textAlign: 'center' }}>
-        En continuant avec Google, vous acceptez les <Link href="/legal/terms" target="_blank" style={{ color: 'var(--forest)', textDecoration: 'underline' }}>conditions d’utilisation</Link> et la <Link href="/legal/privacy" target="_blank" style={{ color: 'var(--forest)', textDecoration: 'underline' }}>politique de confidentialité</Link>, et vous comprenez que BELLA ne fournit pas de diagnostic médical.
+        {t.rich('googleConsent', {
+          terms: (chunks) => <Link href="/legal/terms" target="_blank" style={linkStyle}>{chunks}</Link>,
+          privacy: (chunks) => <Link href="/legal/privacy" target="_blank" style={linkStyle}>{chunks}</Link>,
+        })}
       </p>
       <div className="row" style={{ gap: 10, margin: '18px 0 16px', color: 'var(--muted)', fontSize: 12.5, fontWeight: 700 }}>
         <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
-        ou avec une adresse e-mail
+        {t('orEmail')}
         <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
       </div>
       <form onSubmit={submit} className="stack" style={{ gap: 15 }}>
         <div>
-          <label className="label" htmlFor="name">Prénom ou pseudonyme</label>
-          <input id="name" className="input" autoComplete="given-name" required minLength={2} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="Camille" />
+          <label className="label" htmlFor="name">{t('nameLabel')}</label>
+          <input id="name" className="input" autoComplete="given-name" required minLength={2} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('namePlaceholder')} />
         </div>
         <div>
-          <label className="label" htmlFor="email">Adresse e-mail</label>
-          <input id="email" className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.fr" />
+          <label className="label" htmlFor="email">{t('emailLabel')}</label>
+          <input id="email" className="input" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder={t('emailPlaceholder')} />
         </div>
         <div>
-          <label className="label" htmlFor="password">Mot de passe</label>
-          <input id="password" className="input" type="password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="10 caractères minimum" />
-          <div className="hint">Au moins 10 caractères, avec au moins une lettre et un chiffre.</div>
+          <label className="label" htmlFor="password">{t('passwordLabel')}</label>
+          <input id="password" className="input" type="password" autoComplete="new-password" required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={t('passwordPlaceholder')} />
+          <div className="hint">{t('passwordHint')}</div>
         </div>
         <label className="row" style={{ alignItems: 'flex-start', gap: 9, fontSize: 13.5, cursor: 'pointer', flexWrap: 'nowrap' }}>
           <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--forest)' }} />
-          <span>J’accepte les <Link href="/legal/terms" target="_blank" style={{ color: 'var(--forest)', textDecoration: 'underline' }}>conditions d’utilisation</Link> de BELLA.</span>
+          <span>
+            {t.rich('acceptTerms', {
+              terms: (chunks) => <Link href="/legal/terms" target="_blank" style={linkStyle}>{chunks}</Link>,
+            })}
+          </span>
         </label>
         <label className="row" style={{ alignItems: 'flex-start', gap: 9, fontSize: 13.5, cursor: 'pointer', flexWrap: 'nowrap' }}>
           <input type="checkbox" checked={acceptPrivacy} onChange={(e) => setAcceptPrivacy(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: 'var(--forest)' }} />
-          <span>J’ai lu la <Link href="/legal/privacy" target="_blank" style={{ color: 'var(--forest)', textDecoration: 'underline' }}>politique de confidentialité</Link> et je comprends que BELLA ne fournit pas de diagnostic médical.</span>
+          <span>
+            {t.rich('acceptPrivacy', {
+              privacy: (chunks) => <Link href="/legal/privacy" target="_blank" style={linkStyle}>{chunks}</Link>,
+            })}
+          </span>
         </label>
         <button className="btn btn-primary btn-lg" type="submit" disabled={loading} style={{ width: '100%' }}>
-          {loading ? <Spinner label="Création du compte…" /> : 'Créer mon compte'}
+          {loading ? <Spinner label={t('submitting')} /> : t('submit')}
         </button>
       </form>
       <p style={{ textAlign: 'center', fontSize: 14.5, marginTop: 20, color: 'var(--muted)' }}>
-        Déjà inscrite ou inscrit ? <Link href="/login" style={{ color: 'var(--forest)', fontWeight: 800 }}>Se connecter</Link>
+        {t('alreadyAccount')} <Link href="/login" style={{ color: 'var(--forest)', fontWeight: 800 }}>{t('login')}</Link>
       </p>
     </div>
   );

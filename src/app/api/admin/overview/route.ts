@@ -23,11 +23,11 @@ export async function GET() {
                 (SELECT count(*) FROM messages WHERE role = 'assistant')::text AS messages,
                 (SELECT count(*) FROM journal_entries)::text AS journal`,
       ),
-      query(`SELECT plan, count(*)::int AS n FROM subscriptions GROUP BY plan ORDER BY plan`),
+      query(`SELECT CASE WHEN plan = 'pro' AND status = 'active' THEN 'pro' ELSE 'free' END AS plan, count(*)::int AS n FROM subscriptions GROUP BY 1 ORDER BY 1`),
       query<{ score: number; subscores: unknown; created_at: string }>(`SELECT score, subscores, created_at FROM cosmetics_scans ORDER BY created_at DESC LIMIT 200`),
       query(
         `SELECT u.id, u.email, u.name, u.role, u.email_verified, u.disabled_at, u.last_login_at, u.created_at,
-                COALESCE(s.plan,'free') AS plan, s.status AS subscription_status
+                CASE WHEN s.plan = 'pro' AND s.status = 'active' THEN 'pro' ELSE 'free' END AS plan, s.status AS subscription_status
            FROM users u LEFT JOIN subscriptions s ON s.user_id = u.id
           ORDER BY u.created_at DESC LIMIT 100`,
       ),

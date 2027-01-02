@@ -1,5 +1,5 @@
 import Stripe from 'stripe';
-import { PLANS, whatForPlan } from './constants';
+import { PLANS } from './constants';
 
 export function stripeSecret(): string {
   return (process.env.STRIPE_SECRET_KEY || '').trim();
@@ -20,30 +20,32 @@ export function getStripe(): Stripe | null {
   return new Stripe(key, { timeout: 20_000, maxNetworkRetries: 1 });
 }
 
-export function priceIdForPlan(plan: 'plus' | 'pro'): string {
-  if (plan === 'plus') return (process.env.STRIPE_PRICE_PLUS_MONTHLY || '').trim();
+/** Identifiant du prix Stripe de l'abonnement unique BELLA Pro (mensuel, USD). */
+export function priceIdForPro(): string {
   return (process.env.STRIPE_PRICE_PRO_MONTHLY || '').trim();
 }
 
-export function planForPriceId(priceId: string | null | undefined): 'free' | 'plus' | 'pro' {
+/** Convertit un identifiant de prix Stripe en plan effectif : seul le prix Pro ouvre l'accès. */
+export function planForPriceId(priceId: string | null | undefined): 'pro' | 'free' {
   if (!priceId) return 'free';
-  const plus = (process.env.STRIPE_PRICE_PLUS_MONTHLY || '').trim();
-  const pro = (process.env.STRIPE_PRICE_PRO_MONTHLY || '').trim();
-  if (priceId === plus) return 'plus';
-  if (priceId === pro) return 'pro';
-  return 'free';
+  const pro = priceIdForPro();
+  return pro && priceId === pro ? 'pro' : 'free';
 }
 
 export function billingStatus(): { configured: boolean; testMode: boolean; webhookConfigured: boolean; pricesConfigured: boolean; demoAllowed: boolean } {
   const hasKey = stripeConfigured();
   const hasWebhook = !!((process.env.STRIPE_WEBHOOK_SECRET || '').trim());
-  const hasPrices = !!priceIdForPlan('plus') && !!priceIdForPlan('pro');
+  const hasPrices = !!priceIdForPro();
   return {
     configured: hasKey,
     testMode: stripeTestMode(),
     webhookConfigured: hasWebhook,
     pricesConfigured: hasPrices,
-    demoAllowed: process.env.ALLOW_BILLING_DEMO === 'true',
+    // Mode démo : jamais en production ni sur un déploiement Vercel, uniquement en local explicite.
+    demoAllowed:
+      process.env.ALLOW_BILLING_DEMO === 'true' &&
+      process.env.NODE_ENV !== 'production' &&
+      !process.env.VERCEL_ENV,
   };
 }
 
@@ -52,7 +54,7 @@ export function billingReady(): boolean {
   return s.configured && s.webhookConfigured && s.pricesConfigured;
 }
 
+/** Libellé d'affichage du plan effectif. */
 export function planLabel(plan: string): string {
-  const id = whatForPlan(plan);
-  return PLANS.find((p) => p.id === id)?.name || 'Découverte';
+  return plan === 'pro' ? PLANS.find((p) => p.id === 'pro')?.name || 'Pro' : 'Sans abonnement';
 }

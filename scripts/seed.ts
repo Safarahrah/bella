@@ -163,9 +163,9 @@ async function main() {
     [demoId],
   );
 
-  // 8) Abonnement free pour tous
+  // 8) Comptes de démonstration et administrateur : abonnement BELLA Pro actif
   await query(
-    `INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, 'free', 'active'), ($2, 'free', 'active')
+    `INSERT INTO subscriptions (user_id, plan, status) VALUES ($1, 'pro', 'active'), ($2, 'pro', 'active')
      ON CONFLICT (user_id) DO NOTHING`,
     [demoId, (await queryOne<{ id: string }>('SELECT id FROM users WHERE lower(email) = lower($1)', [adminEmail]))!.id],
   );

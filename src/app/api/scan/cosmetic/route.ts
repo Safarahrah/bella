@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, clientIp, enforceRateLimit, errorResponse, json, readJson } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 import { cosmeticScanSchema } from '@/lib/validation';
 import { checkQuota, recordUsage } from '@/lib/usage';
@@ -16,7 +17,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const limit = Math.min(50, Number(req.nextUrl.searchParams.get('limit') || 20));
     const scans = await query(
       `SELECT id, product_id, barcode, input_type, product_snapshot, source, score, subscores, analysis, created_at
@@ -32,11 +33,11 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const ip = clientIp(req);
     enforceRateLimit(`cosmetic:${user.id}`, 30, 5 * 60 * 1000);
     const body = cosmeticScanSchema.parse(await readJson(req));
-    await checkQuota(user.id, user.plan, 'cosmetic_scan');
+    await checkQuota(user.id, 'cosmetic_scan');
     const profile = await getProfileOrDefault(user.id);
     const cp = toCosmeticProfile(profile);
 

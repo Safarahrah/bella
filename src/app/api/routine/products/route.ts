@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, clientIp, enforceRateLimit, errorResponse, json, readJson } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { routineProductSchema } from '@/lib/validation';
 import { analyzeProduct, getProductById, type Product } from '@/lib/products';
 import { addRoutineProduct, listRoutineProducts, removeRoutineProduct, type RoutineProductEntry } from '@/lib/routine-products';
@@ -25,7 +26,7 @@ function warningsFor(product: Product, profile: ReturnType<typeof toCosmeticProf
 /** GET : produits ajoutés manuellement à la routine de l'utilisateur. */
 export async function GET() {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const profile = await getProfileOrDefault(user.id);
     const cp = toCosmeticProfile(profile);
     const entries = await listRoutineProducts(user.id);
@@ -39,7 +40,7 @@ export async function GET() {
 
 async function addOrUpdate(req: NextRequest, status: number) {
   assertSameOrigin(req);
-  const user = await requireUser();
+  const user = await requireProUser();
   enforceRateLimit(`routine-products:${user.id}`, 60, 60 * 60 * 1000);
   const body = routineProductSchema.parse(await readJson(req));
   const product = await getProductById(body.productId);
@@ -83,7 +84,7 @@ export async function PATCH(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     enforceRateLimit(`routine-products:${user.id}`, 60, 60 * 60 * 1000);
     let productId = req.nextUrl.searchParams.get('productId') || '';
     if (!productId) {

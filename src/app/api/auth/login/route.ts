@@ -23,7 +23,10 @@ export async function POST(req: NextRequest) {
     if (user.disabled_at) return json({ error: 'Ce compte est désactivé. Contactez le support.' }, { status: 403 });
     await createSession(user.id, { ip, userAgent: req.headers.get('user-agent') || undefined });
     await query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-    const sub = await queryOne<{ plan: string }>('SELECT plan FROM subscriptions WHERE user_id = $1', [user.id]);
+    const sub = await queryOne<{ plan: string }>(
+      `SELECT CASE WHEN plan = 'pro' AND status = 'active' THEN 'pro' ELSE 'free' END AS plan FROM subscriptions WHERE user_id = $1`,
+      [user.id],
+    );
     await audit('auth.login', { actorId: user.id, entityType: 'user', entityId: user.id, ip });
     const { password_hash: _ph, disabled_at: _d, ...safe } = user;
     void _ph;

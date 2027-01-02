@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Camera, ScanBarcode, Apple, MessageCircle, ArrowRight, Sparkles, CalendarHeart, Bell,
-  CheckCircle2, Circle, UserRound, TrendingUp, Sun, Moon, Lock, LineChart as LineIcon,
+  CheckCircle2, Circle, UserRound, TrendingUp, Sun, Moon, LineChart as LineIcon,
 } from 'lucide-react';
 import { api, errMsg, formatDateFR, todayISO } from '@/lib/client';
 import { Alert, LoadingBlock, PageHeader, ScoreRing } from '@/components/ui';
@@ -164,11 +164,6 @@ export default function DashboardPage() {
               </div>
               <Link href="/tracking" className="btn btn-secondary btn-sm"><LineIcon size={14} /> Ouvrir le suivi</Link>
             </div>
-            {!data.planLimits.progressCharts && (
-              <div style={{ marginBottom: 12 }}>
-                <Alert kind="info"><span className="inline-flex items-center gap-1.5"><Lock size={14} /> Les graphiques avancés sont inclus dans les plans Plus et Pro. Voici un aperçu simplifié de vos données.</span></Alert>
-              </div>
-            )}
             {data.journal.length === 0 ? (
               <p style={{ color: 'var(--muted)', fontSize: 14 }}>Aucune entrée de journal pour l’instant. Notez comment se sent votre peau aujourd’hui pour commencer à voir des tendances.</p>
             ) : (

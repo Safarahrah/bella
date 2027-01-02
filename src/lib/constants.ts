@@ -1,6 +1,7 @@
 // Constantes partagées client/serveur (aucun import serveur ici).
 
-export type PlanId = 'free' | 'plus' | 'pro';
+/** Offre unique BELLA : un seul abonnement Pro actif. */
+export type PlanId = 'pro';
 
 export const SKIN_TYPES = [
   { id: 'dry', label: 'Sèche', hint: 'Tiraillements, finitions qui accrochent, impression de manque de confort.' },
@@ -88,6 +89,11 @@ export const JOURNAL_SYMPTOMS = [
 
 export const CONSENT_VERSION = '2026-12-25';
 
+/** Prix unique de l'abonnement BELLA Pro, en dollars américains. */
+export const PLAN_PRICE_USD = 19.99;
+/** Affichage commercial imposé du prix. */
+export const PLAN_PRICE_DISPLAY = 'US$19.99';
+
 export const PLAN_LIMITS: Record<
   PlanId,
   {
@@ -102,28 +108,6 @@ export const PLAN_LIMITS: Record<
     dataExport: boolean;
   }
 > = {
-  free: {
-    faceScansPerMonth: 1,
-    cosmeticScansPerDay: 3,
-    foodScansPerDay: 3,
-    assistantMessagesPerDay: 5,
-    historyCompare: false,
-    progressCharts: false,
-    weeklySummary: false,
-    profileHistory: true,
-    dataExport: true,
-  },
-  plus: {
-    faceScansPerMonth: 20,
-    cosmeticScansPerDay: 100,
-    foodScansPerDay: 100,
-    assistantMessagesPerDay: 80,
-    historyCompare: true,
-    progressCharts: true,
-    weeklySummary: true,
-    profileHistory: true,
-    dataExport: true,
-  },
   pro: {
     faceScansPerMonth: 60,
     cosmeticScansPerDay: 500,
@@ -140,39 +124,34 @@ export const PLAN_LIMITS: Record<
 export const PLANS: Array<{
   id: PlanId;
   name: string;
-  priceMonthly: number | null;
+  priceMonthly: number;
+  currency: 'USD';
   tagline: string;
   highlights: string[];
   envPriceKey?: string;
   featured?: boolean;
 }> = [
   {
-    id: 'free',
-    name: 'Découverte',
-    priceMonthly: 0,
-    tagline: 'Pour découvrir votre profil de peau et une routine de base.',
-    highlights: ['Profil de peau complet', 'Routine matin et soir personnalisée', '1 scan visage par mois', '3 scans cosmétiques et 3 scans alimentaires par jour', '5 messages à l’assistant IA par jour', 'Export et suppression de vos données'],
-  },
-  {
-    id: 'plus',
-    name: 'Plus',
-    priceMonthly: 9.99,
-    envPriceKey: 'STRIPE_PRICE_PLUS_MONTHLY',
-    tagline: 'Pour suivre votre peau dans la durée et ajuster votre routine.',
-    highlights: ['Tout Découverte', '20 scans visage par mois', 'Comparaison avant/après et graphiques', '100 scans cosmétiques et alimentaires par jour', '80 messages à l’assistant IA par jour', 'Journal, rappels et résumé hebdomadaire'],
-    featured: true,
-  },
-  {
     id: 'pro',
     name: 'Pro',
-    priceMonthly: 19.99,
+    priceMonthly: PLAN_PRICE_USD,
+    currency: 'USD',
     envPriceKey: 'STRIPE_PRICE_PRO_MONTHLY',
-    tagline: 'Pour une routines très suivie et un usage intensif.',
-    highlights: ['Tout Plus', '60 scans visage par mois', '500 scans produits par jour', '300 messages IA par jour', 'Historique de profil conservé', 'Support prioritaire (selon canal configuré)'],
+    tagline: 'Toutes les fonctions BELLA pour comprendre et suivre votre peau dans la durée.',
+    highlights: [
+      'Profil de peau complet et historique conservé',
+      'Routine matin et soir personnalisée et recommandations vérifiées',
+      '60 scans visage par mois',
+      '500 scans cosmétiques et 500 scans alimentaires par jour',
+      '300 messages à l’assistant IA par jour',
+      'Journal, rappels, comparaison avant/après, graphiques et résumé hebdomadaire',
+      'Export et suppression de vos données à tout moment',
+    ],
+    featured: true,
   },
 ];
 
-export const PLAN_LABELS: Record<PlanId, string> = { free: 'Découverte', plus: 'Plus', pro: 'Pro' };
+export const PLAN_LABELS: Record<PlanId, string> = { pro: 'Pro' };
 
 export const DISCLAIMER_MEDICAL =
   'BELLA fournit des informations de bien-être et de cosmétique à titre informatif. Les indices et scores ne constituent pas un diagnostic médical et ne remplacent pas l’avis d’un médecin ou d’un dermatologue. En cas de lésion qui change, saigne, démange fortement ou persiste, consultez un professionnel de santé.';
@@ -189,12 +168,17 @@ export const DISCLAIMER_INGREDIENTS =
 export const DISCLAIMER_FOOD =
   'Les informations alimentaires proviennent d’Open Food Facts et peuvent être incomplètes ou erronées. Le score est un repère de bien-être explicable, pas une évaluation médicale ou nutritionnelle individualisée.';
 
-export function formatPrice(amount: number | null): string {
-  if (amount === null) return 'Bientôt';
-  if (amount === 0) return 'Gratuit';
-  return `${amount.toFixed(2).replace('.', ',')} € / mois`;
+/** Formate un montant en dollars américains, toujours préfixé « US$ » (ex. US$19.99). */
+export function formatUsd(amount: number): string {
+  return `US$${amount.toFixed(2)}`;
 }
 
-export function whatForPlan(plan: string): PlanId {
-  return plan === 'plus' || plan === 'pro' ? plan : 'free';
+export function formatPrice(amount: number | null): string {
+  if (amount === null) return 'Bientôt';
+  return `${formatUsd(amount)} / mois`;
+}
+
+/** Vrai si le plan effectif correspond à un abonnement BELLA Pro actif. */
+export function isProPlan(plan: string | null | undefined): plan is PlanId {
+  return plan === 'pro';
 }

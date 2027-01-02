@@ -23,7 +23,7 @@ interface AdminOverview {
   config: { aiProvider: string; aiAvailable: boolean; billingConfigured: boolean; billingTestMode: boolean; billingWebhookConfigured: boolean };
 }
 
-const PLAN_NAMES: Record<string, string> = { free: 'Découverte', plus: 'Plus', pro: 'Pro' };
+const PLAN_NAMES: Record<string, string> = { free: 'Sans abonnement', pro: 'Pro' };
 
 export default function AdminPage() {
   const [data, setData] = useState<AdminOverview | null>(null);

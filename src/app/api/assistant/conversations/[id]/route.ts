@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, errorResponse, json } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,7 @@ async function ownConversation(userId: string, id: string) {
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const { id } = await ctx.params;
     const conversation = await ownConversation(user.id, id);
     const messages = await query(
@@ -33,7 +34,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     const { id } = await ctx.params;
     await ownConversation(user.id, id);
     await query('DELETE FROM conversations WHERE id = $1 AND user_id = $2', [id, user.id]);

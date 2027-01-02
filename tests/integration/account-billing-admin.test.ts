@@ -193,11 +193,11 @@ describe('journal, rappels, notifications, cron et tableau de bord', () => {
     const dash = await c.client.get('/api/dashboard');
     expect(dash.status).toBe(200);
     expect(dash.data.user.email).toBe(c.email);
-    expect(dash.data.user.plan).toBe('free');
-    expect(dash.data.user.planLabel).toBe('Découverte');
+    expect(dash.data.user.plan).toBe('pro');
+    expect(dash.data.user.planLabel).toBe('Pro');
     expect(dash.data.profile.skinType).toBe('combination');
-    expect(dash.data.planLimits.faceScansPerMonth).toBe(1);
-    expect(dash.data.usage.face_scan).toEqual({ used: 0, limit: 1 });
+    expect(dash.data.planLimits.faceScansPerMonth).toBe(60);
+    expect(dash.data.usage.face_scan).toEqual({ used: 0, limit: 60 });
     expect(Array.isArray(dash.data.notifications)).toBe(true);
     expect(dash.data.notifications.length).toBe(1);
     expect(dash.data.routine).toBeNull();
@@ -207,30 +207,37 @@ describe('journal, rappels, notifications, cron et tableau de bord', () => {
 
 describe('facturation Stripe (aucune transaction réelle sans configuration)', () => {
   it('signale la configuration manquante, refuse le paiement et ne modifie jamais le plan', async () => {
-    const u = await registerUserWithProfile('billing');
+    // Compte sans abonnement Pro : aucune ligne subscriptions n'est créée à l'inscription.
+    const u = await registerUserWithProfile('billing', {}, { pro: false });
     const status = await u.client.get('/api/billing/status');
     expect(status.status).toBe(200);
-    expect(status.data.subscription.plan).toBe('free');
-    expect(status.data.subscription.status).toBe('active');
-    expect(status.data.subscription.has_stripe_customer).toBe(false);
+    expect(status.data.subscription).toBeNull();
+    expect(status.data.activePro).toBe(false);
     expect(status.data.payments).toEqual([]);
-    expect(status.data.plans.length).toBe(3);
+    // Offre unique : BELLA Pro seulement.
+    expect(status.data.plans.length).toBe(1);
+    expect(status.data.plans[0].id).toBe('pro');
+    expect(status.data.plans[0].priceMonthly).toBe(19.99);
+    expect(status.data.plans[0].currency).toBe('USD');
     const billing = status.data.billing;
     const expectConfigured = !!(process.env.STRIPE_SECRET_KEY || '').trim() && (process.env.STRIPE_SECRET_KEY || '').trim().startsWith('sk_test_');
     const expectWebhook = !!(process.env.STRIPE_WEBHOOK_SECRET || '').trim();
-    const expectPrices = !!(process.env.STRIPE_PRICE_PLUS_MONTHLY || '').trim() && !!(process.env.STRIPE_PRICE_PRO_MONTHLY || '').trim();
+    const expectPrices = !!(process.env.STRIPE_PRICE_PRO_MONTHLY || '').trim();
     expect(billing.configured).toBe(expectConfigured);
     expect(billing.webhookConfigured).toBe(expectWebhook);
     expect(billing.pricesConfigured).toBe(expectPrices);
-    expect(billing.demoAllowed).toBe(process.env.ALLOW_BILLING_DEMO === 'true');
+    // Le serveur de test tourne en production (next start) : le mode démo y est toujours refusé.
+    expect(billing.demoAllowed).toBe(false);
     expect(billing.checkoutAvailable).toBe(expectConfigured && expectWebhook && expectPrices && billing.testMode);
+    expect(status.data.billing.prices).toEqual({ pro: expectPrices });
 
-    // Validations de plan
+    // Validations de plan : seul « pro » est accepté.
     expect((await u.client.post('/api/billing/checkout', { plan: 'gold' })).status).toBe(400);
+    expect((await u.client.post('/api/billing/checkout', { plan: 'plus' })).status).toBe(400);
     expect((await u.client.post('/api/billing/checkout', {})).status).toBe(400);
 
-    // Checkout : soit 503 explicite (configuration incomplète), soit mode démo explicitement signalé, soit session test.
-    const checkout = await u.client.post('/api/billing/checkout', { plan: 'plus' });
+    // Checkout : soit 503 explicite (configuration incomplète), soit session test.
+    const checkout = await u.client.post('/api/billing/checkout', { plan: 'pro' });
     if (billing.checkoutAvailable) {
       // Stripe test entièrement configuré : une session de test peut être créée (aucun paiement réel).
       expect([200, 502, 503]).toContain(checkout.status);
@@ -247,7 +254,7 @@ describe('facturation Stripe (aucune transaction réelle sans configuration)', (
       expect(checkout.data.error).toMatch(/Stripe|indisponible/i);
       expect(checkout.data.error).toMatch(/configuration/i);
       const [sub] = await dbQuery<{ plan: string }>('SELECT plan FROM subscriptions WHERE user_id = $1', [u.user.id]);
-      expect(sub.plan).toBe('free');
+      expect(sub?.plan ?? 'free').toBe('free');
     }
 
     // Portail client : indisponible sans configuration complète (ou sans client Stripe).
@@ -285,7 +292,7 @@ describe('facturation Stripe (aucune transaction réelle sans configuration)', (
     expect(payments.length).toBe(0);
     if (!(billing.demoAllowed && !billing.checkoutAvailable)) {
       const [sub] = await dbQuery<{ plan: string }>('SELECT plan FROM subscriptions WHERE user_id = $1', [u.user.id]);
-      expect(sub.plan).toBe('free');
+      expect(sub?.plan ?? 'free').toBe('free');
     }
   });
 });
@@ -445,8 +452,10 @@ describe('export RGPD et suppression définitive du compte', () => {
     // Le compte existe toujours après ces échecs.
     expect((await dbQuery('SELECT id FROM users WHERE id = $1', [userId])).length).toBe(1);
 
+    // Les photos de visage sont chiffrées en base (files.enc_data) : un répertoire local n'est créé
+    // que si un stockage disque est utilisé ; s'il existe, il devra disparaître avec le compte.
     const userDir = path.join(uploadsRoot(), userId);
-    expect(fs.existsSync(userDir)).toBe(true);
+    const hadUserDir = fs.existsSync(userDir);
     const cookieBeforeDelete = d.client.cookie;
 
     const del = await d.client.del('/api/account', { password: d.password, confirm: 'SUPPRIMER' });
@@ -465,6 +474,7 @@ describe('export RGPD et suppression définitive du compte', () => {
       expect(rows.length, `table ${table} nettoyée`).toBe(0);
     }
     expect(fs.existsSync(userDir)).toBe(false);
+    if (!hadUserDir) expect(await dbQuery('SELECT 1 FROM files WHERE user_id = $1', [userId])).toHaveLength(0);
     // Les données de l'autre utilisateur sont intactes.
     expect((await dbQuery('SELECT id FROM users WHERE id = $1', [other.user.id])).length).toBe(1);
     expect((await other.client.get('/api/auth/me')).data.user.email).toBe(other.email);

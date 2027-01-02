@@ -11,7 +11,8 @@ export interface SessionUser {
   email: string;
   name: string;
   role: 'user' | 'admin';
-  plan: 'free' | 'plus' | 'pro';
+  /** Plan effectif : 'pro' uniquement si l'abonnement BELLA Pro est actif, sinon 'free' (aucun accès aux fonctions payantes). */
+  plan: 'pro' | 'free';
   created_at: string;
 }
 
@@ -48,7 +49,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const row = await queryOne<SessionUser & { session_id: string }>(
     `SELECT u.id, u.email, u.name, u.role, u.created_at,
             s.id AS session_id,
-            COALESCE(sub.plan, 'free') AS plan
+            CASE WHEN sub.plan = 'pro' AND sub.status = 'active' THEN 'pro' ELSE 'free' END AS plan
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        LEFT JOIN subscriptions sub ON sub.user_id = u.id

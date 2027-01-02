@@ -61,11 +61,11 @@ async function run(req: NextRequest) {
     }
   }
 
-  // Résumé hebdomadaire du dimanche à 18:00 pour les comptes Plus/Pro (si le rappel weekly_summary existe ou à défaut).
+  // Résumé hebdomadaire du dimanche à 18:00 pour les abonnés BELLA Pro actifs (si le rappel weekly_summary existe ou à défaut).
   if (isoDay === 7 && hhmm === '18:00') {
     const premium = await query<{ user_id: string; email: string; name: string }>(
       `SELECT u.id AS user_id, u.email, u.name FROM users u JOIN subscriptions s ON s.user_id = u.id
-        WHERE s.plan IN ('plus','pro') AND s.status IN ('active','trialing') AND u.disabled_at IS NULL`,
+        WHERE s.plan = 'pro' AND s.status = 'active' AND u.disabled_at IS NULL`,
     );
     for (const u of premium) {
       const inserted = await queryOne<{ id: string }>(

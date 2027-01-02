@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { assertSameOrigin, clientIp, enforceRateLimit, errorResponse, json } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { query, queryOne } from '@/lib/db';
 import { getProfile, toCosmeticProfile } from '@/lib/profile';
 import { generateRoutine } from '@/lib/engine/routine';
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const routine = await queryOne('SELECT * FROM routines WHERE user_id = $1 AND active = true ORDER BY created_at DESC LIMIT 1', [user.id]);
     const profile = await getProfile(user.id);
     const logs = await query(
@@ -30,7 +31,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     assertSameOrigin(req);
-    const user = await requireUser();
+    const user = await requireProUser();
     enforceRateLimit(`routine:${user.id}`, 12, 60 * 60 * 1000);
     const profile = await getProfile(user.id);
     if (!profile) throw new HttpError(400, 'Complétez d’abord votre profil de peau.');

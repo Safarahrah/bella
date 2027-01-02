@@ -26,7 +26,8 @@ async function syncSubscription(sub: Stripe.Subscription): Promise<void> {
     return;
   }
   const priceId = sub.items.data[0]?.price?.id || null;
-  const isActive = sub.status === 'active' || sub.status === 'trialing';
+  // Pas d'essai gratuit : seul le statut Stripe « active » ouvre l'abonnement BELLA Pro.
+  const isActive = sub.status === 'active';
   const plan = isActive ? planForPriceId(priceId) : 'free';
   await query(
     `INSERT INTO subscriptions (user_id, plan, status, stripe_customer_id, stripe_subscription_id, stripe_price_id, current_period_start, current_period_end, cancel_at_period_end, trial_end, updated_at)
@@ -108,7 +109,7 @@ export async function POST(req: NextRequest) {
               `INSERT INTO payments (user_id, stripe_invoice_id, stripe_payment_intent_id, amount_cents, currency, status, description, hosted_invoice_url, paid_at)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
                ON CONFLICT (stripe_invoice_id) DO NOTHING`,
-              [userId, inv.id, pi, inv.amount_paid || 0, inv.currency || 'eur', 'paid', inv.description || 'Abonnement BELLA', inv.hosted_invoice_url || null],
+              [userId, inv.id, pi, inv.amount_paid || 0, inv.currency || 'usd', 'paid', inv.description || 'Abonnement BELLA Pro', inv.hosted_invoice_url || null],
             );
           });
         }
@@ -123,7 +124,8 @@ export async function POST(req: NextRequest) {
         const anyInv = inv as unknown as { subscription?: string | { id: string } };
         const subId = typeof anyInv.subscription === 'string' ? anyInv.subscription : anyInv.subscription?.id || null;
         if (subId) {
-          await query(`UPDATE subscriptions SET status = 'past_due', updated_at = now() WHERE stripe_subscription_id = $1`, [subId]);
+          // Paiement en échec : l'accès Pro est coupé immédiatement (plan 'free', statut 'past_due').
+          await query(`UPDATE subscriptions SET status = 'past_due', plan = 'free', updated_at = now() WHERE stripe_subscription_id = $1`, [subId]);
         }
         break;
       }

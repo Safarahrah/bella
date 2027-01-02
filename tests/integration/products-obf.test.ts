@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   TestClient,
+  registerProUser,
   registerTestUser,
   registerUserWithProfile,
   uniqueProductName,
@@ -68,7 +69,7 @@ describe('catalogue enrichi Open Beauty Facts — lecture, recherche et fiche', 
     expect((await anon.get('/api/recommendations')).status).toBe(401);
     expect((await anon.get('/api/routine/products')).status).toBe(401);
 
-    const u = await registerTestUser('catalog-read');
+    const u = await registerProUser('catalog-read');
     const all = await u.client.get('/api/products');
     expect(all.status).toBe(200);
     expect(all.data.scope).toBe('local');
@@ -141,7 +142,7 @@ describe('catalogue enrichi Open Beauty Facts — lecture, recherche et fiche', 
 
   it('renvoie une fiche détaillée analysée, gère les erreurs et respecte le profil de chacun', async () => {
     const withProfile = await registerUserWithProfile('catalog-detail', { knownAllergies: '', sensitivity: 'moderate' });
-    const noProfile = await registerTestUser('catalog-detail-noprofile');
+    const noProfile = await registerProUser('catalog-detail-noprofile');
     const seed = await findLocal(withProfile.client, SEED_BHA, SEED_BHA);
 
     expect((await withProfile.client.get('/api/products/not-a-uuid')).status).toBe(400);
@@ -542,7 +543,7 @@ describe('produits ajoutés à la routine', () => {
 
 describe('recommandations personnalisées (profil, routine, allergènes)', () => {
   it('exige un profil, puis renvoie des recommandations vérifiées, expliquées et différentes selon le profil', async () => {
-    const noProfile = await registerTestUser('reco-noprofile');
+    const noProfile = await registerProUser('reco-noprofile');
     const blocked = await noProfile.client.get('/api/recommendations');
     expect(blocked.status).toBe(400);
     expect(blocked.data.error).toMatch(/profil/i);

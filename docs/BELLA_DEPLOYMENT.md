@@ -60,7 +60,7 @@ Alternative développement : `npm run dev`.
 | `UPCITEMDB_TIMEOUT_MS` | Délai maximal d'un appel UPCitemdb | `10000` ms |
 | `UPCITEMDB_BASE_URL`, `UPCITEMDB_USER_AGENT` | Optionnels : base de l'API d'essai UPCitemdb et en-tête complet | `https://api.upcitemdb.com/prod/trial` ; aucune clé API requise (essai gratuit, 100 requêtes/jour par IP) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Stripe (test uniquement) | vides → facturation désactivée |
-| `STRIPE_PRICE_PLUS_MONTHLY`, `STRIPE_PRICE_PRO_MONTHLY` | Identifiants de prix | vides |
+| `STRIPE_PRICE_PRO_MONTHLY` | Identifiant du prix Stripe mensuel BELLA Pro (19,99 USD, sans essai gratuit) | vide |
 | `RESEND_API_KEY`, `EMAIL_FROM` | E-mails transactionnels | vide → outbox `skipped_not_configured` |
 | `ALLOW_BILLING_DEMO` | Changement de plan simulé | `false` ; ne jamais activer en production |
 
@@ -102,7 +102,7 @@ Variables lues par le harnais de test : `TEST_BASE_URL` (réutiliser un serveur 
 - [ ] Limiter l'accès à PostgreSQL au réseau interne ; sauvegardes chiffrées et testées en restauration.
 
 ### Facturation (Stripe test)
-- [ ] Renseigner `STRIPE_SECRET_KEY=sk_test_…`, `STRIPE_PRICE_PLUS_MONTHLY`, `STRIPE_PRICE_PRO_MONTHLY`, `STRIPE_WEBHOOK_SECRET`.
+- [ ] Renseigner STRIPE_SECRET_KEY=sk_test_…, STRIPE_PRICE_PRO_MONTHLY, STRIPE_WEBHOOK_SECRET.
 - [ ] Configurer le webhook vers `https://<domaine>/api/billing/webhook` (événements d'abonnement, de facture et de paiement).
 - [ ] Rejouer les parcours checkout, portail et webhook avec Stripe CLI avant de considérer les paiements comme opérationnels.
 - [ ] Sans ces éléments, la page `/billing` doit continuer d'afficher honnêtement l'indisponibilité (comportement actuel testé).
@@ -199,7 +199,7 @@ CRON_SECRET=<secret aléatoire>
 | `AI_PROVIDER` (`auto`), `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Optionnel : Ollama n'est pas joignable depuis Vercel ; utiliser `gemini`/`openai` avec clé ou laisser `auto` sans fournisseur (503 propre) | Production |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` / `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Selon le fournisseur choisi | Production |
 | `OBF_BASE_URL`, `OBF_TIMEOUT_MS` | `https://world.openbeautyfacts.org`, `12000` (facultatif) | Production |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PLUS_MONTHLY`, `STRIPE_PRICE_PRO_MONTHLY` | Clés Stripe de test d'abord ; webhook `https://<domaine-vercel>/api/billing/webhook` | Production |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO_MONTHLY` | Clés Stripe de test d'abord ; webhook `https://<domaine-vercel>/api/billing/webhook` | Production |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Selon configuration e-mail | Production |
 | `ALLOW_BILLING_DEMO` | `false` | Production |
 
@@ -244,7 +244,7 @@ Constat (27/12/2026) : sur le déploiement Vercel `bella-blue-one.vercel.app`, l
 4. **Redéployer** après ajout de `DATABASE_URL` : une variable ajoutée dans Vercel ne s'applique pas au déploiement existant (push sur `main` ou bouton *Redeploy*).
 5. **Vérifier** : `GET https://<domaine-vercel>/api/health` → `200`, `checks.database: true`, `googleOAuthConfigured: true`, `authSecretConfigured: true`, `encryptionAvailable: true`, puis un vrai parcours « Continuer avec Google » (nouveau compte → `/profile?bienvenue=1`, déconnexion, reconnexion) et un enregistrement de scan visage (1 ligne dans `face_scans`, photo lisible via `/api/files/<id>`).
 6. **SSL et pooling** : `pg@8.23.1` avec `Pool` (max 10 par instance) ; l'URL Neon contient `sslmode=require` (traité comme `verify-full` par `pg`) ; si une URL distante n'a ni `sslmode` ni `ssl`, `src/lib/db.ts` active TLS avec vérification du certificat (`buildPoolConfig`). `pool.on('error')` journalise seulement le message (sans URL).
-7. **Ne pas lancer `npm run db:seed` sur la base Neon** : le seed actuel crée `demo@bella.local` avec le mot de passe public `DemoBELLA!2026` et un admin dont le mot de passe vient de `ADMIN_PASSWORD` (par défaut la valeur documentée du `.env.local` local). Après migrations seules, la connexion Google fonctionne (compte, abonnement Découverte, session, audit) mais le catalogue, les ingrédients et le compte admin restent à initialiser avec un seed de production dédié (sans compte démo, mot de passe admin fort fourni par l'environnement).
+7. **Ne pas lancer `npm run db:seed` sur la base Neon** : le seed actuel crée `demo@bella.local` avec le mot de passe public `DemoBELLA!2026` et un admin dont le mot de passe vient de `ADMIN_PASSWORD` (par défaut la valeur documentée du `.env.local` local). Après migrations seules, la connexion Google fonctionne (compte, session, audit — aucun abonnement Pro n'est créé à l'inscription) mais le catalogue, les ingrédients et le compte admin restent à initialiser avec un seed de production dédié (sans compte démo, mot de passe admin fort fourni par l'environnement).
 
 ## 7. Limites connues en exploitation
 

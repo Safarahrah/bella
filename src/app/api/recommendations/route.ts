@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { errorResponse, json } from '@/lib/http';
-import { HttpError, requireUser } from '@/lib/auth';
+import { HttpError } from '@/lib/auth';
+import { requireProUser } from '@/lib/plan';
 import { queryOne } from '@/lib/db';
 import { getProfile, toCosmeticProfile } from '@/lib/profile';
 import { listProducts } from '@/lib/products';
@@ -17,7 +18,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(req: NextRequest) {
   try {
-    const user = await requireUser();
+    const user = await requireProUser();
     const profile = await getProfile(user.id);
     if (!profile) throw new HttpError(400, 'Complétez d’abord votre profil de peau pour recevoir des recommandations.');
     const maxOptionalRaw = Number(req.nextUrl.searchParams.get('maxOptional'));

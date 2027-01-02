@@ -65,11 +65,22 @@ function e2eEmail(prefix: string): string {
   return `e2e-${RUN_ID}-${prefix}@integration.bella.test`;
 }
 
+/** Active BELLA Pro en base pour un compte de test E2E (aucun paiement réel, scénarios uniquement). */
+async function activateProE2E(userId: string): Promise<void> {
+  await dbQuery(
+    `INSERT INTO subscriptions (user_id, plan, status, current_period_end) VALUES ($1, 'pro', 'active', now() + interval '30 days')
+     ON CONFLICT (user_id) DO UPDATE SET plan = 'pro', status = 'active', current_period_end = now() + interval '30 days', updated_at = now()`,
+    [userId],
+  );
+}
+
 async function createApiUser(prefix: string, overrides: Record<string, unknown> = {}) {
   const client = new TestClient(BASE, nextTestIp());
   const email = e2eEmail(prefix);
   const reg = await client.post('/api/auth/register', { name: `E2E ${prefix}`, email, password: TEST_PASSWORD, acceptTerms: true, acceptPrivacy: true });
   if (reg.status !== 201) throw new Error(`Inscription API E2E impossible (${reg.status}) : ${reg.text.slice(0, 300)}`);
+  // Toutes les fonctions analysées étant payantes, les comptes de scénario reçoivent BELLA Pro.
+  await activateProE2E(reg.data.user.id as string);
   const prof = await client.put('/api/profile', profilePayload(overrides));
   if (prof.status !== 200) throw new Error(`Profil API E2E impossible (${prof.status}) : ${prof.text.slice(0, 300)}`);
   return { client, email, password: TEST_PASSWORD, user: reg.data.user as { id: string; email: string; name: string } };
@@ -197,7 +208,15 @@ async function scenarioRegisterProfileRoutine(ctx: Ctx): Promise<void> {
   await boxes.nth(1).check();
   await shot(ctx, page, '04-register-filled');
   await page.getByRole('button', { name: /Créer mon compte/ }).click();
-  await page.waitForURL(/\/profile\?bienvenue=1/, { timeout: 25_000 });
+  // Après inscription : redirection vers la facturation (BELLA Pro, sans essai gratuit).
+  await page.waitForURL(/\/billing\?welcome=1/, { timeout: 25_000 });
+  await waitText(page, 'Bienvenue ! Votre compte est créé', 15_000);
+  await waitText(page, 'US$19.99', 15_000);
+  await shot(ctx, page, '04b-billing-welcome');
+  // Abonnement BELLA Pro activé pour le scénario (aucun paiement réel), puis profil de peau.
+  const regRow = await dbQuery<{ id: string }>('SELECT id FROM users WHERE lower(email) = lower($1)', [email]);
+  await activateProE2E(regRow[0].id);
+  await page.goto(`${ctx.base}/profile`, { waitUntil: 'domcontentloaded' });
 
   // --- Profil de peau complet ---
   await page.waitForSelector('#currentProducts', { timeout: 15_000 });
@@ -368,12 +387,23 @@ async function scenarioCosmetic(ctx: Ctx): Promise<void> {
   await waitText(page, /Analyse impossible/i, 25_000);
   await shot(ctx, page, '10-cosmetic-unknown');
 
-  // 4) Quota du plan Découverte : 3 analyses par jour → la 4e est refusée avec un message clair
+  // 4) Quota BELLA Pro : 500 analyses cosmétiques par jour. On complète le compteur du jour pour vérifier le blocage.
+  const usedRow = await dbQuery<{ n: string }>(
+    `SELECT count(*)::text AS n FROM usage_events WHERE user_id = $1 AND kind = 'cosmetic_scan' AND created_at::date = CURRENT_DATE`,
+    [u.user.id],
+  );
+  const missing = Math.max(0, 500 - Number(usedRow[0]?.n || 0));
+  if (missing > 0) {
+    await dbQuery(
+      `INSERT INTO usage_events (user_id, kind) SELECT $1, 'cosmetic_scan' FROM generate_series(1, $2::int)`,
+      [u.user.id, missing],
+    );
+  }
   await page.fill('#cosmetic-inci', 'Aqua, Glycerin, Panthenol, Allantoin, Squalane');
   await page.getByRole('button', { name: /Analyser cette formule/ }).click();
   await waitText(page, /Quota atteint/i, 20_000);
   await shot(ctx, page, '11-cosmetic-quota');
-  ctx.notes.push('Cosmétique : code-barres local, code absent des trois sources (3660005099675) → INCI vérifiée enregistrée, code identifié via UPCitemdb (810141910225) → « Produit identifié » + source + demande INCI + préremplissage, INCI reconnue (86 %), INCI inconnue (« Analyse impossible »), 4e analyse bloquée par le quota (message affiché).');
+  ctx.notes.push('Cosmétique : code-barres local, code absent des trois sources (3660005099675) → INCI vérifiée enregistrée, code identifié via UPCitemdb (810141910225) → « Produit identifié » + source + demande INCI + préremplissage, INCI reconnue (86 %), INCI inconnue (« Analyse impossible »), analyse suivante bloquée par le quota BELLA Pro (500/jour, message affiché).');
   await context.close();
 }
 
@@ -387,8 +417,9 @@ async function scenarioSkinQuiz(ctx: Ctx): Promise<void> {
     name: 'E2E quiz', email, password: TEST_PASSWORD, acceptTerms: true, acceptPrivacy: true,
   });
   if (reg.status !== 201) throw new Error(`Inscription API E2E impossible (${reg.status}) : ${reg.text.slice(0, 300)}`);
-  await useSession(context, client.cookie);
   const userId = reg.data.user.id as string;
+  await activateProE2E(userId);
+  await useSession(context, client.cookie);
 
   await page.goto(`${ctx.base}/scan/cosmetic`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#cosmetic-barcode', { timeout: 15_000 });
@@ -1212,8 +1243,10 @@ async function scenarioSettingsBillingAdmin(ctx: Ctx): Promise<void> {
     }
     const planButtons = page.getByRole('button', { name: /Choisir|Démo|paiement test/i });
     const enabledPlanButtons = await planButtons.evaluateAll((els) => els.filter((e) => !(e as HTMLButtonElement).disabled).length);
-    if (!stripeConfigured && process.env.ALLOW_BILLING_DEMO !== 'true') {
+    // Le serveur E2E tourne en production (next start) : le mode démo y est toujours refusé, même si ALLOW_BILLING_DEMO=true en local.
+    if (!stripeConfigured) {
       assert(enabledPlanButtons === 0, 'Aucun bouton de souscription ne doit être actif sans configuration Stripe');
+      assert(/Offre unique|US\$19\.99/.test(body), 'L’offre unique BELLA Pro à US$19.99 doit être affichée');
     }
     await shot(ctx, page, '22-billing');
     ctx.notes.push(`Abonnement : état « Stripe non configuré » affiché, ${enabledPlanButtons} bouton(s) de souscription actif(s).`);
